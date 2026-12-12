@@ -1,12 +1,6 @@
 #![allow(non_snake_case)]
 
-#[path = "掩码.rs"]
-pub mod 掩码;
-#[path = "等距投影.rs"]
-pub mod 等距投影;
-#[path = "视图框.rs"]
-pub mod 视图框;
+#[path = "矢量.rs"]
+pub mod 矢量;
 
-pub use 掩码::{建原始, 建整图, 掩码图, 整图变换, 整图掩码};
-pub use 等距投影::投影;
-pub use 视图框::{算整图框, 算跟随框, 贴图框, 跟随请求};
+pub use 矢量::{可走掩码, 收集轮廓段, 斜, 相机仰角, 纵向压缩, 视图};
