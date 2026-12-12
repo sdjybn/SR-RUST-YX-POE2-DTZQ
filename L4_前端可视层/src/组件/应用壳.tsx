@@ -28,7 +28,7 @@ export function 应用壳() {
   const [颜色, set颜色] = useState<颜色组>(默认颜色);
   const [图层, set图层] = useState<图层组>(默认图层);
   const [透明度, set透明度] = useState<透明度组>(默认透明度);
-  const [百分比, set百分比] = useState(100);
+  const [百分比, set百分比] = useState(20);
 
   const 拉一次 = useCallback(async () => {
     try {
@@ -36,6 +36,14 @@ export function 应用壳() {
     } catch {
       /* 后端还没起来 */
     }
+  }, []);
+
+  // 启动时把界面上这套配置推给后端：界面显示的就是实际渲染的（单一真源）
+  useEffect(() => {
+    void invoke("设置配色", { 颜色: 默认颜色 }).catch(() => {});
+    void invoke("设置图层", { 图层: 默认图层 }).catch(() => {});
+    void invoke("设置透明度表", { 表: 默认透明度 }).catch(() => {});
+    void invoke("设置百分比", { percent: 20 }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -192,8 +200,8 @@ export function 应用壳() {
           <input
             type="range"
             className="opacity-range"
-            min={20}
-            max={400}
+            min={10}
+            max={300}
             step={5}
             value={百分比}
             onChange={(事件) => void 调百分比(Number(事件.target.value))}
