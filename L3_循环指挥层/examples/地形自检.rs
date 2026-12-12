@@ -55,6 +55,7 @@ fn main() {
         |x, y| 地形.可走值(x, y) == Some(0),
         l3_command::编排::走格色,
         l3_command::编排::边缘色,
+        l3_command::编排::墙色,
     );
     println!(
         "掩码 {}x{} | 建图耗时 {:.1} ms",

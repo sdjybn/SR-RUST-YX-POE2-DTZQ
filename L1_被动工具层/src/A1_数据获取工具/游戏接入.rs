@@ -179,3 +179,14 @@ pub fn 连接进程(进程号: u32) -> Result<游戏连接, String> {
 pub fn 窗口是否有效(句柄: isize) -> bool {
     unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(句柄 as *mut _))).as_bool() }
 }
+/// 当前前台窗口是不是目标窗口（只在目标程序置顶/激活时才画）
+pub fn 是前台(窗口句柄: isize) -> bool {
+    unsafe {
+        let 前台 = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+        前台.0 as isize == 窗口句柄 && 窗口句柄 != 0
+    }
+}
+
+pub fn 前台窗口() -> isize {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
+}

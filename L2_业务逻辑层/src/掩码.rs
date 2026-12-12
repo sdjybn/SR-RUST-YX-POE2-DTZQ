@@ -24,7 +24,7 @@ impl 掩码图 {
 /// 边缘格（四邻里有一个不可走）用 边缘色，其余用 内部色 —— 这样放大后看到的是轮廓，
 /// 不是一整坨实心色块。
 pub fn 建掩码(
-    格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32
+    格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32, 墙色: u32
 ) -> 掩码图 {
     let 投影 = 投影::新建(格宽, 格高);
     let 总 = (投影.宽 as usize) * (投影.高 as usize);
@@ -32,13 +32,16 @@ pub fn 建掩码(
     let 图宽 = 投影.宽;
     for y in 0..格高 {
         for x in 0..格宽 {
-            if !可走(x, y) {
-                continue;
-            }
             let 是边缘 = !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1);
             let (px, py) = 投影.像素(x as f64, y as f64);
             if px >= 0 && py >= 0 && px < 投影.宽 && py < 投影.高 {
-                像素[(py as usize) * (图宽 as usize) + (px as usize)] = if 是边缘 { 边缘色 } else { 内部色 };
+                像素[(py as usize) * (图宽 as usize) + (px as usize)] = if !可走(x, y) {
+                    墙色
+                } else if 是边缘 {
+                    边缘色
+                } else {
+                    内部色
+                };
             }
         }
     }
@@ -51,7 +54,7 @@ mod tests {
 
     #[test]
     fn 可走格被染色其余保持抠底色() {
-        let 图 = 建掩码(8, 8, |x, y| x == 4 && y == 4, 0x0011_2233, 0x0044_5566);
+        let 图 = 建掩码(8, 8, |x, y| x == 4 && y == 4, 0x0011_2233, 0x0044_5566, 0x0000_0000);
         let 染色 = 图.像素.iter().filter(|p| **p == 0x0011_2233).count();
         assert_eq!(染色, 1);
         assert_eq!(图.像素.iter().filter(|p| **p == 抠底品红).count(), 图.像素.len() - 1);
@@ -59,7 +62,7 @@ mod tests {
 
     #[test]
     fn 全阻挡时不染色() {
-        let 图 = 建掩码(8, 8, |_, _| false, 0x0011_2233, 0x0044_5566);
+        let 图 = 建掩码(8, 8, |_, _| false, 0x0011_2233, 0x0044_5566, 0x0000_0000);
         assert!(图.像素.iter().all(|p| *p == 抠底品红));
     }
 }
@@ -91,7 +94,7 @@ pub struct 整图掩码 {
 
 /// 把可走网格画成「整图」：上下翻转 → 逆时针 45°，并按可走格的包围盒裁边
 pub fn 建整图(
-    格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32
+    格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32, 墙色: u32
 ) -> 整图掩码 {
     const 反余弦: f64 = 0.707_106_78;
     let (mut 最小x, mut 最大x, mut 最小y, mut 最大y) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
@@ -136,12 +139,15 @@ pub fn 建整图(
     let mut 像素 = vec![抠底品红; (宽 as usize) * (高 as usize)];
     for y in 最小y..=最大y {
         for x in 最小x..=最大x {
-            if !可走(x, y) {
-                continue;
-            }
             let 是边缘 = !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1);
             let (px, py) = 投影.像素(x, y);
-            let 色 = if 是边缘 { 边缘色 } else { 内部色 };
+            let 色 = if !可走(x, y) {
+                墙色
+            } else if 是边缘 {
+                边缘色
+            } else {
+                内部色
+            };
             for dy in 0..2 {
                 for dx in 0..2 {
                     let ix = px + dx;

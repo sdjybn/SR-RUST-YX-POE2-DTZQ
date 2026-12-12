@@ -28,6 +28,8 @@ impl 覆盖配置 {
 pub fn 建覆盖层(配置: &覆盖配置, 绘制: 绘制回调) -> Result<覆盖窗口管理器, String> {
     let 窗口配置 = 覆盖窗口配置::新建(&配置.窗口类名)
         .设置透明(透明模式::半透明(配置.窗口Alpha))
+        // 绘制回调每帧铺满整窗，所以关掉系统擦除，消掉「先擦后画」那一帧闪烁
+        .设置擦除背景(false)
         .设置绘制(绘制);
     覆盖窗口管理器::新建(窗口配置)
 }
@@ -218,6 +220,25 @@ pub fn 画标记(设备上下文: isize, cx: i32, cy: i32, 颜色: u32, 臂长: 
         let _ = FillRect(
             设备上下文,
             &RECT { left: cx - 2, top: cy - 臂长, right: cx + 3, bottom: cy + 臂长 + 1 },
+            画刷,
+        );
+        let _ = DeleteObject(画刷.into());
+    }
+}
+/// 把整窗涂成抠底色（=透明），用于每帧开头清屏
+pub fn 清屏(设备上下文: isize, 宽: i32, 高: i32) {
+    if 宽 <= 0 || 高 <= 0 {
+        return;
+    }
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画刷 = CreateSolidBrush(COLORREF(抠底品红));
+        if 画刷.is_invalid() {
+            return;
+        }
+        let _ = FillRect(
+            设备上下文,
+            &RECT { left: 0, top: 0, right: 宽, bottom: 高 },
             画刷,
         );
         let _ = DeleteObject(画刷.into());
