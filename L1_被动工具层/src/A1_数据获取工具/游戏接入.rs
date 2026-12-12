@@ -198,8 +198,12 @@ pub fn 是前台(窗口句柄: isize) -> bool {
 pub fn 前台窗口() -> isize {
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
 }
-/// 只标玩家附近这个半径（格）内的实体
-pub const 标记半径格: f64 = 140.0;
+/// 「读组件」的成本半径（格）。
+///
+/// 只影响「稀有度 / 生命 / 名字」这些需要额外读内存的**细节**：
+/// 全区域可能有几千个实体，逐个读组件要几百毫秒。
+/// 显示本身**没有任何距离限制**（远处的实体照样标，只是细节按默认值）。
+pub const 细节半径格: f64 = 160.0;
 
 /// 地图上要标的实体类别
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -297,13 +301,50 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
     None
 }
 
+/// 普查用的一行实体（分类 / 是否带 MinimapIcon / 格坐标）。
+///
+/// 只给诊断与自检用；产品逻辑走 读地图标记。
+#[derive(Clone, Debug)]
+pub struct 实体行 {
+    pub 分类: String,
+    /// 实体带 MinimapIcon 组件（= 游戏自己小地图上会给它图标）
+    pub 有图标: bool,
+    pub 格: (i64, i64),
+    pub 元数据尾: String,
+}
+
+/// 读实体表并换算成格；`含睡眠=true` 会把「离得远、已卸载」的那棵树也读出来。
+pub fn 读实体行(
+    句柄: isize,
+    地形: &poe_current::游戏世界::地形,
+    含睡眠: bool,
+) -> Vec<实体行> {
+    let 实体们 = match poe_current::游戏世界::读实体表(句柄, 含睡眠) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    实体们
+        .into_iter()
+        .filter_map(|e| {
+            let (wx, wy, _) = e.世界?;
+            Some(实体行 {
+                分类: e.分类.to_string(),
+                有图标: e.有图标,
+                格: 地形.格位(wx, wy),
+                元数据尾: e.元数据.rsplit('/').next().unwrap_or("").to_string(),
+            })
+        })
+        .collect()
+}
+
 /// 读当前区域里值得标在地图上的实体，坐标已换算成格
 pub fn 读地图标记(
     句柄: isize,
     地形: &poe_current::游戏世界::地形,
     玩家: Option<(f32, f32, f32)>,
 ) -> Vec<地图标记> {
-    let 实体们 = match poe_current::游戏世界::读实体表(句柄, false) {
+    // 含睡眠=true：把「离得远、已卸载」那棵树也读出来 —— 产品要求「只有读不到的，没有不显示的」
+    let 实体们 = match poe_current::游戏世界::读实体表(句柄, true) {
         Ok(v) => v,
         Err(_) => return Vec::new(),
     };
@@ -320,23 +361,20 @@ pub fn 读地图标记(
         if !已见.insert((格.0, 格.1, 实体.元数据.clone())) {
             continue;
         }
-        // 只标玩家周围的，远处标了也看不见，还白白读组件
+        // 无距离限制：远处实体照样标（产品要求「只有读不到的，没有不显示的」）。
+        // 「近」只用于决定要不要额外读组件（稀有度/生命/名字），不影响是否显示。
         let 近 = 玩家格
             .map(|(px, py)| {
                 let dx = (格.0 - px) as f64;
                 let dy = (格.1 - py) as f64;
-                dx * dx + dy * dy <= (标记半径格 * 标记半径格)
+                dx * dx + dy * dy <= (细节半径格 * 细节半径格)
             })
             .unwrap_or(true);
-        if !近 {
-            continue;
-        }
-        let Some(mut 类) = 归类(实体.分类, &实体.元数据) else {
-            continue;
-        };
-        // 怪物：用词缀条数判稀有度，再看生命判死活
+        // 未知分类也收（归到「其他实体」）：没登记过不等于不该显示
+        let mut 类 = 归类(实体.分类, &实体.元数据).unwrap_or(实体类::其他);
+        // 怪物：用词缀条数判稀有度，再看生命判死活（只在近处读组件，避免上千次内存读）
         let mut 存活 = true;
-        if matches!(类, 实体类::怪物) {
+        if matches!(类, 实体类::怪物) && 近 {
             match 读稀有度(句柄值, 实体.地址) {
                 2 => 类 = 实体类::Boss,
                 1 => 类 = 实体类::稀有,
@@ -348,8 +386,8 @@ pub fn 读地图标记(
             }
         }
         // NPC 名字：元数据最后一段（如 Metadata/NPC/Town/CaptainFairgraves → CaptainFairgraves），
-        // 仅 NPC 取，避免给每个标记都分配字符串。
-        let 名字 = if 类 == 实体类::NPC {
+        // 只在近处取，避免给上千个实体都分配字符串。
+        let 名字 = if 类 == 实体类::NPC && 近 {
             实体
                 .元数据
                 .rsplit('/')
