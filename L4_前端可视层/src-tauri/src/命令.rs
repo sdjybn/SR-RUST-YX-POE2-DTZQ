@@ -62,7 +62,7 @@ pub fn 设置目标窗口(状态: State<应用状态>, 窗口句柄: isize) -> R
 }
 
 #[tauri::command]
-pub fn 启动覆盖层(状态: State<应用状态>) -> Result<(), String> {
+pub fn 启动覆盖层(状态: State<应用状态>, 窗口: tauri::WebviewWindow) -> Result<(), String> {
     if 状态.覆盖在跑() {
         return Ok(());
     }
@@ -73,8 +73,14 @@ pub fn 启动覆盖层(状态: State<应用状态>) -> Result<(), String> {
         return Err("目标窗口已关闭，请重新选择".to_string());
     }
     let 透明度 = 状态.透明度.load(std::sync::atomic::Ordering::Relaxed);
-    let 服务 =
-        l3_command::覆盖服务::启动(目标.pid, 目标.hwnd, l3_command::默认窗口类名, 透明度)?;
+    let 软件窗口 = 窗口.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    let 服务 = l3_command::覆盖服务::启动(
+        目标.pid,
+        目标.hwnd,
+        l3_command::默认窗口类名,
+        透明度,
+        软件窗口,
+    )?;
     if let Ok(配色) = 状态.配色.lock() {
         服务.设置配色(*配色);
     }

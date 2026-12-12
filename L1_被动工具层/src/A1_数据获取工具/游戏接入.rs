@@ -276,3 +276,23 @@ pub fn 读地图标记(句柄: isize, 地形: &poe_current::游戏世界::地形
     }
     出
 }
+/// 取某个窗口相对另一个窗口客户区的矩形（左, 上, 右, 下）；拿不到返回 None
+pub fn 相对客户区矩形(目标窗口: isize, 基准窗口: isize) -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    use windows::Win32::Foundation::POINT;
+    unsafe {
+        let 目标 = HWND(目标窗口 as *mut _);
+        let 基准 = HWND(基准窗口 as *mut _);
+        let mut 目标矩形 = windows::Win32::Foundation::RECT::default();
+        let mut 基准矩形 = windows::Win32::Foundation::RECT::default();
+        GetWindowRect(目标, &mut 目标矩形).ok()?;
+        GetWindowRect(基准, &mut 基准矩形).ok()?;
+        let _ = POINT { x: 0, y: 0 };
+        Some((
+            目标矩形.left - 基准矩形.left,
+            目标矩形.top - 基准矩形.top,
+            目标矩形.right - 基准矩形.left,
+            目标矩形.bottom - 基准矩形.top,
+        ))
+    }
+}

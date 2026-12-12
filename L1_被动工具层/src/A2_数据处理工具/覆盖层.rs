@@ -391,3 +391,44 @@ pub fn 画圆点(设备上下文: isize, cx: i32, cy: i32, 半径: i32, 颜色: 
         let _ = DeleteObject(画刷.into());
     }
 }
+/// 把覆盖窗的区域挖掉一块（通常是我们的软件本体窗口），
+/// 这样即便覆盖层是 TOPMOST，也绝不会盖住那块矩形。
+pub fn 挖空矩形(覆盖窗: isize, 左: i32, 上: i32, 右: i32, 下: i32) {
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_DIFF,
+    };
+    if 覆盖窗 == 0 || 右 <= 左 || 下 <= 上 {
+        return;
+    }
+    unsafe {
+        let 覆盖 = windows::Win32::Foundation::HWND(覆盖窗 as *mut _);
+        let mut 客户 = windows::Win32::Foundation::RECT::default();
+        if windows::Win32::UI::WindowsAndMessaging::GetClientRect(覆盖, &mut 客户).is_err() {
+            return;
+        }
+        let 全 = CreateRectRgn(0, 0, 客户.right, 客户.bottom);
+        let 挖 = CreateRectRgn(左, 上, 右, 下);
+        if 全.is_invalid() || 挖.is_invalid() {
+            let _ = DeleteObject(全.into());
+            let _ = DeleteObject(挖.into());
+            return;
+        }
+        let 结果 = CombineRgn(Some(全), Some(全), Some(挖), RGN_DIFF);
+        if 结果.0 > 0 {
+            let _ = SetWindowRgn(覆盖, Some(全), true);
+        }
+        let _ = DeleteObject(挖.into());
+    }
+}
+
+/// 恢复完整区域
+pub fn 恢复区域(覆盖窗: isize) {
+    use windows::Win32::Graphics::Gdi::SetWindowRgn;
+    if 覆盖窗 == 0 {
+        return;
+    }
+    unsafe {
+        let 覆盖 = windows::Win32::Foundation::HWND(覆盖窗 as *mut _);
+        let _ = SetWindowRgn(覆盖, None, true);
+    }
+}

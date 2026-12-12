@@ -417,7 +417,7 @@ pub struct 覆盖服务 {
 
 impl 覆盖服务 {
     pub fn 启动(
-        进程号: u32, 窗口句柄: isize, 窗口类名: &str, 透明度: u8
+        进程号: u32, 窗口句柄: isize, 窗口类名: &str, 透明度: u8, 软件窗口: isize
     ) -> Result<Self, String> {
         let 共享 = Arc::new(Mutex::new(共享状态::新建()));
         let 参数 = Arc::new(Mutex::new(默认视图参数()));
@@ -448,15 +448,34 @@ impl 覆盖服务 {
             let mut 沿 = 热键::键沿::新建();
             let mut 当前可见 = false;
             let mut 上次签名: u64 = 0;
+            let mut 挖空矩形缓存: Option<(i32, i32, i32, i32)> = None;
             while !绘制停止.load(Ordering::Relaxed) {
-                // 只有目标程序在前台时才画；切走了就隐藏，省得挡别的窗口、也省 GDI
-                let 应显示 = l1_tools::是前台(绘制窗口句柄);
+                // 游戏在前台、或者我们自己的软件窗口在前台时都工作
+                let 前台 = l1_tools::前台窗口();
+                let 应显示 = 前台 == 绘制窗口句柄 || (软件窗口 != 0 && 前台 == 软件窗口);
                 if 应显示 != 当前可见 {
                     当前可见 = 应显示;
                     if 应显示 {
                         挂到窗口(&绘制管理器, 绘制窗口句柄);
                     } else {
                         摘除(&绘制管理器);
+                        挖空矩形缓存 = None;
+                    }
+                }
+                if 应显示 {
+                    // 覆盖层是 TOPMOST，会盖住我们的软件窗口：把软件窗口那块从覆盖层区域里挖掉
+                    let 覆盖窗 = 绘制管理器.当前窗口();
+                    if 覆盖窗 != 0 && 软件窗口 != 0 {
+                        let 新矩形 = l1_tools::相对客户区矩形(软件窗口, 绘制窗口句柄);
+                        if 新矩形 != 挖空矩形缓存 {
+                            挖空矩形缓存 = 新矩形;
+                            match 新矩形 {
+                                Some((左, 上, 右, 下)) => {
+                                    l1_tools::挖空矩形(覆盖窗, 左, 上, 右, 下)
+                                }
+                                None => l1_tools::恢复区域(覆盖窗),
+                            }
+                        }
                     }
                 }
                 if 应显示 {
@@ -552,7 +571,7 @@ pub fn 运行(窗口类名: &str) -> Result<(), String> {
     println!("游戏窗口句柄={窗口句柄:#x}");
     println!("热键: PageUp/PageDown 缩放 | 方向键 锚点微调 | Home 复位 | Ctrl+Tab 整图对照");
 
-    let _服务 = 覆盖服务::启动(游戏.进程ID(), 窗口句柄, 窗口类名, 190)?;
+    let _服务 = 覆盖服务::启动(游戏.进程ID(), 窗口句柄, 窗口类名, 190, 0)?;
     println!("覆盖层已启动（Ctrl+C 退出）");
     loop {
         thread::sleep(Duration::from_secs(1));
