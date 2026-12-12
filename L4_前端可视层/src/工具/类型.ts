@@ -18,7 +18,6 @@ export interface 默认配置 {
   百分比: number;
   最小百分比: number;
   最大百分比: number;
-  纵向压缩: number;
 }
 
 export interface 覆盖状态 {

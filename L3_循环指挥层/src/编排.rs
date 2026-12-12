@@ -149,10 +149,11 @@ pub const 游戏每格像素: f64 = 24.0;
 pub const 基准每格像素: f64 = 游戏每格像素;
 /// 默认缩放百分比（100% = 与游戏同尺度）
 pub const 默认百分比: f64 = 100.0;
-/// 默认纵向压缩比（sin 38.7°；实机可按「看着正」微调）
-pub const 默认纵向压缩: f64 = l2_logic::纵向压缩;
-pub const 最小百分比: f64 = 30.0;
-pub const 最大百分比: f64 = 250.0;
+/// 纵向压缩比。产品上不作为可配置项：默认 1.0（不做纵向压缩）。
+/// 早期按相机仰角取过 0.625，实机觉得拉伸，已按需求固定为 1.0。
+pub const 默认纵向压缩: f64 = 1.0;
+pub const 最小百分比: f64 = 10.0;
+pub const 最大百分比: f64 = 200.0;
 
 /// 每类内容单独开关，界面上竖排勾选，改动立刻生效
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -399,6 +400,7 @@ fn 画标记层(
     参数: &视图参数,
     窗宽: i32,
     窗高: i32,
+    绘制框: &Mutex<Option<(i32, i32, i32, i32)>>,
 ) {
     if 状态.标记.is_empty() {
         return;
@@ -428,6 +430,7 @@ fn 画标记层(
         if !显示 {
             continue;
         }
+        记录点框(绘制框, dx, dy, 12);
         let 色 = 参数.配色.取色(标记.类, 标记.存活);
         match 标记.类 {
             // 传奇：大圆环 + 中心红点
@@ -494,18 +497,63 @@ fn 算视图(
 
 /// 矢量绘制：一次批量画线，不再贴位图、不再双缓冲、不再清屏
 /// （逐像素模式下共享库已经把整帧画进它自己的离屏 DIB 并清零，这里直接往那个 DC 上画）。
+/// 本帧「画过的矩形」：逐像素上色只扫这一块，没画过的区域（通常是全屏的绝大部分）直接跳过。
+type 绘制框 = Arc<Mutex<Option<(i32, i32, i32, i32)>>>;
+
+/// 整图模式的轮廓段缓存槽：(静态号, 窗宽, 窗高, 每格像素 bits, 纵向压缩 bits) → 线段
+#[allow(clippy::type_complexity)]
+type 整图缓存槽 =
+    std::cell::RefCell<Option<((u64, i32, i32, u64, u64), std::rc::Rc<Vec<[i32; 4]>>)>>;
+
+thread_local! {
+    /// 整图模式的轮廓段缓存：(静态号, 窗宽, 窗高, 每格像素 bits, 纵向压缩 bits)
+    static 整图缓存: 整图缓存槽 = const { std::cell::RefCell::new(None) };
+}
+
 fn 绘制(
-    窗口设备上下文: isize, 窗宽: i32, 窗高: i32, 状态: &共享状态, 参数: &视图参数
+    窗口设备上下文: isize,
+    窗宽: i32,
+    窗高: i32,
+    状态: &共享状态,
+    参数: &视图参数,
+    绘制框: &Mutex<Option<(i32, i32, i32, i32)>>,
 ) {
+    *取锁(绘制框) = None;
     let Some(掩码) = 状态.可走.as_ref() else {
         return;
     };
     let 视图 = 算视图(窗宽, 窗高, 状态, 参数);
-    let 范围 = match 参数.模式 {
-        视图模式::跟随玩家 => 视图.可见格(窗宽, 窗高),
-        视图模式::整图 => (0, 0, 掩码.宽 - 1, 掩码.高 - 1),
+    let 段: std::rc::Rc<Vec<[i32; 4]>> = match 参数.模式 {
+        视图模式::跟随玩家 => std::rc::Rc::new(l2_logic::收集轮廓段(
+            掩码,
+            &视图,
+            视图.可见格(窗宽, 窗高),
+        )),
+        视图模式::整图 => {
+            let 钥匙 = (
+                状态.静态号,
+                窗宽,
+                窗高,
+                视图.每格像素.to_bits(),
+                视图.纵向压缩.to_bits(),
+            );
+            整图缓存.with(|槽| {
+                let mut 槽 = 槽.borrow_mut();
+                let 命中 = match 槽.as_ref() {
+                    Some((k, _)) => *k == 钥匙,
+                    None => false,
+                };
+                if !命中 {
+                    let 全图 =
+                        l2_logic::收集轮廓段(掩码, &视图, (0, 0, 掩码.宽 - 1, 掩码.高 - 1));
+                    *槽 = Some((钥匙, std::rc::Rc::new(全图)));
+                }
+                槽.as_ref().map(|(_, v)| v.clone()).unwrap_or_default()
+            })
+        }
     };
-    let 段 = l2_logic::收集轮廓段(掩码, &视图, 范围);
+    // 记录本帧覆盖范围（含标记，标记在下面并入）
+    记录段框(绘制框, &段);
     if 参数.图层.道路 {
         l1_tools::画线段组(窗口设备上下文, &段, 3, 参数.配色.道路);
     }
@@ -518,6 +566,7 @@ fn 绘制(
             let (fx, fy) = 视图.像素(gx as f64 + 0.5, gy as f64 + 0.5);
             let (dx, dy) = (fx.round() as i32, fy.round() as i32);
             let 臂 = (7.0 * 放大) as i32;
+            记录点框(绘制框, dx, dy, 臂 + 4);
             if 放大 >= 1.6 {
                 l1_tools::画标记(窗口设备上下文, dx, dy, 参数.配色.玩家, 臂);
             } else {
@@ -525,7 +574,35 @@ fn 绘制(
             }
         }
     }
-    画标记层(窗口设备上下文, &视图, 状态, 参数, 窗宽, 窗高);
+    画标记层(窗口设备上下文, &视图, 状态, 参数, 窗宽, 窗高, 绘制框);
+}
+
+/// 把线段数组的包围盒并入绘制框
+fn 记录段框(框: &Mutex<Option<(i32, i32, i32, i32)>>, 段们: &[[i32; 4]]) {
+    if 段们.is_empty() {
+        return;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+    for s in 段们 {
+        x0 = x0.min(s[0]).min(s[2]);
+        y0 = y0.min(s[1]).min(s[3]);
+        x1 = x1.max(s[0]).max(s[2]);
+        y1 = y1.max(s[1]).max(s[3]);
+    }
+    let mut 槽 = 取锁(框);
+    *槽 = Some(match *槽 {
+        Some((a, b, c, d)) => (a.min(x0), b.min(y0), c.max(x1), d.max(y1)),
+        None => (x0, y0, x1, y1),
+    });
+}
+
+/// 把一个点（含半径）并入绘制框
+fn 记录点框(框: &Mutex<Option<(i32, i32, i32, i32)>>, x: i32, y: i32, 半: i32) {
+    let mut 槽 = 取锁(框);
+    *槽 = Some(match *槽 {
+        Some((a, b, c, d)) => (a.min(x - 半), b.min(y - 半), c.max(x + 半), d.max(y + 半)),
+        None => (x - 半, y - 半, x + 半, y + 半),
+    });
 }
 
 /// 可启停的覆盖层服务：界面按「启动」建一份，按「停止」销毁
@@ -538,6 +615,8 @@ pub struct 覆盖服务 {
     参数: Arc<Mutex<视图参数>>,
     管理器: Arc<l1_tools::覆盖窗口管理器>,
     停止: Arc<AtomicBool>,
+    /// 参数变了但还没重绘（拖滑杆时只置位，由工作线程合并成一次重绘）
+    需要重绘: Arc<AtomicBool>,
     工作线程: Option<thread::JoinHandle<()>>,
 }
 
@@ -552,13 +631,23 @@ impl 覆盖服务 {
         let 共享 = Arc::new(Mutex::new(共享状态::新建()));
         let 参数 = Arc::new(Mutex::new(默认视图参数()));
         let 停止 = Arc::new(AtomicBool::new(false));
+        let 需要重绘 = Arc::new(AtomicBool::new(false));
 
         let 绘制共享 = 共享.clone();
         let 绘制参数 = 参数.clone();
+        let 绘制框: 绘制框 = Arc::new(Mutex::new(None));
+        let 绘制框回调 = 绘制框.clone();
         let 回调: l1_tools::绘制回调 = Arc::new(move |上下文| {
             let 参 = *取锁(&绘制参数);
             let 状态 = 取锁(&绘制共享);
-            绘制(上下文.设备上下文, 上下文.宽, 上下文.高, &状态, &参);
+            绘制(
+                上下文.设备上下文,
+                上下文.宽,
+                上下文.高,
+                &状态,
+                &参,
+                &绘制框回调,
+            );
         });
 
         l1_tools::诊断一行(format!(
@@ -566,47 +655,68 @@ impl 覆盖服务 {
         ));
         // 逐像素通道：按颜色给每层各自的 alpha。整帧只做一次，回调里不再逐像素加锁。
         let 映射源 = 参数.clone();
-        let 映射: l1_tools::逐像素映射 = Arc::new(move |缓冲: &mut [u32], _宽: i32, _高: i32| {
+        let 映射框 = 绘制框.clone();
+        let 映射: l1_tools::逐像素映射 = Arc::new(move |缓冲: &mut [u32], 宽: i32, 高: i32| {
             let 参 = *取锁(&映射源);
             let 色 = 参.配色;
             let 层 = 参.图层;
             let a = 参.透明度表;
+            // 关键：调色板是 COLORREF(0x00BBGGRR)，而 GDI 写进 32 位 DIB 的像素是 0x00RRGGBB。
+            // 不换序就只有 R=G=B 的灰阶能命中，彩色全被判成未知色→透明
+            // （实机症状：只有黑白灰、玩家绿十字不显示）。
+            let 换序 = |c: u32| ((c & 0xFF) << 16) | (c & 0x0000_FF00) | ((c >> 16) & 0xFF);
             let 表: [(u32, u8); 9] = [
-                (色.道路, if 层.道路 { a.道路 } else { 0 }),
-                (色.墙体, if 层.墙体 { a.墙体 } else { 0 }),
-                (色.玩家, if 层.玩家 { a.玩家 } else { 0 }),
-                (色.怪物, if 层.怪物 { a.怪物 } else { 0 }),
-                (色.稀有, if 层.稀有 { a.稀有 } else { 0 }),
-                (色.传奇, if 层.传奇 { a.传奇 } else { 0 }),
-                (色.尸体, if 层.尸体 { a.尸体 } else { 0 }),
-                (色.宝箱, if 层.宝箱 { a.宝箱 } else { 0 }),
-                (色.其他实体, if 层.其他实体 { a.其他实体 } else { 0 }),
+                (换序(色.道路), if 层.道路 { a.道路 } else { 0 }),
+                (换序(色.墙体), if 层.墙体 { a.墙体 } else { 0 }),
+                (换序(色.玩家), if 层.玩家 { a.玩家 } else { 0 }),
+                (换序(色.怪物), if 层.怪物 { a.怪物 } else { 0 }),
+                (换序(色.稀有), if 层.稀有 { a.稀有 } else { 0 }),
+                (换序(色.传奇), if 层.传奇 { a.传奇 } else { 0 }),
+                (换序(色.尸体), if 层.尸体 { a.尸体 } else { 0 }),
+                (换序(色.宝箱), if 层.宝箱 { a.宝箱 } else { 0 }),
+                (换序(色.其他实体), if 层.其他实体 { a.其他实体 } else { 0 }),
             ];
-            for 值 in 缓冲.iter_mut() {
-                let c = *值 & 0x00FF_FFFF;
-                // 未绘制处为 0（透明）。颜色不再有「品红=透明」这种哨兵语义，
-                // 界面选什么颜色就是什么颜色。
-                if c == 0 {
-                    *值 = 0;
-                    continue;
+            // 只扫本帧画过的矩形：全屏 200 万像素逐点扫是卡顿的主要来源之一。
+            let (x0, y0, x1, y1) = match *取锁(&映射框) {
+                Some((a0, b0, a1, b1)) => {
+                    (a0.max(0), b0.max(0), a1.min(宽).max(0), b1.min(高).max(0))
                 }
-                // 表里没有的颜色一律透明：宁可少画，也不要把混出来的杂色透出去
-                let mut alpha: u32 = 0;
-                未知登记(c);
-                for (色值, 层alpha) in 表.iter() {
-                    if *色值 != 0 && *色值 == c {
-                        alpha = *层alpha as u32;
-                        break;
+                None => return,
+            };
+            if x1 <= x0 || y1 <= y0 {
+                return;
+            }
+            let 行宽 = 宽.max(1) as usize;
+            for y in y0..y1 {
+                let 基 = (y as usize) * 行宽;
+                for x in x0..x1 {
+                    let 位 = 基 + x as usize;
+                    let Some(槽) = 缓冲.get_mut(位) else {
+                        continue;
+                    };
+                    let c = *槽 & 0x00FF_FFFF;
+                    if c == 0 {
+                        *槽 = 0;
+                        continue;
                     }
+                    let mut alpha = 0u32;
+                    for (色值, 层alpha) in 表.iter() {
+                        if *色值 != 0 && *色值 == c {
+                            alpha = *层alpha as u32;
+                            break;
+                        }
+                    }
+                    if alpha == 0 {
+                        // 未命中才登记（原来每个像素都调，等于每像素一次全局加锁）
+                        未知登记(c);
+                        *槽 = 0;
+                        continue;
+                    }
+                    let r = ((c >> 16) & 0xFF) * alpha / 255;
+                    let g = ((c >> 8) & 0xFF) * alpha / 255;
+                    let b = (c & 0xFF) * alpha / 255;
+                    *槽 = (alpha << 24) | (r << 16) | (g << 8) | b;
                 }
-                if alpha == 0 {
-                    *值 = 0;
-                    continue;
-                }
-                let r = (c & 0xFF) * alpha / 255;
-                let g = ((c >> 8) & 0xFF) * alpha / 255;
-                let b = ((c >> 16) & 0xFF) * alpha / 255;
-                *值 = (alpha << 24) | (r << 16) | (g << 8) | b;
             }
         });
         // 只走逐像素通道：共享库在该模式下会提供一块离屏 DIB（并每帧清零），
@@ -624,15 +734,19 @@ impl 覆盖服务 {
         let 线程共享 = 共享.clone();
         let 线程参数 = 参数.clone();
         let 线程管理器 = 管理器.clone();
+        let 线程需要重绘 = 需要重绘.clone();
         let 工作线程 = thread::spawn(move || {
             服务工作线程(
                 线程共享,
                 线程参数,
                 线程管理器,
                 线程停止,
-                进程号,
-                窗口句柄,
-                软件窗口,
+                线程需要重绘,
+                线程目标 {
+                    进程号,
+                    游戏窗口: 窗口句柄,
+                    软件窗口,
+                },
             )
         });
 
@@ -641,6 +755,7 @@ impl 覆盖服务 {
             参数,
             管理器,
             停止,
+            需要重绘,
             工作线程: Some(工作线程),
         })
     }
@@ -673,7 +788,7 @@ impl 覆盖服务 {
             let mut 参 = 取锁(&self.参数);
             参.百分比 = 百分比.clamp(最小百分比, 最大百分比);
         }
-        self.管理器.重绘();
+        self.需要重绘.store(true, Ordering::Relaxed);
     }
 
     /// 纵向压缩比（实机调「看着正」的那个数）
@@ -682,7 +797,7 @@ impl 覆盖服务 {
             let mut 参 = 取锁(&self.参数);
             参.纵向压缩 = 压缩.clamp(0.20, 1.50);
         }
-        self.管理器.重绘();
+        self.需要重绘.store(true, Ordering::Relaxed);
     }
 
     /// 每层各自的透明度
@@ -691,7 +806,7 @@ impl 覆盖服务 {
             let mut 参 = 取锁(&self.参数);
             参.透明度表 = 表;
         }
-        self.管理器.重绘();
+        self.需要重绘.store(true, Ordering::Relaxed);
     }
 
     /// 图层开关：立刻生效（道路/墙体变色需要重建位图，下一轮读取会做）
@@ -700,7 +815,7 @@ impl 覆盖服务 {
             let mut 参 = 取锁(&self.参数);
             参.图层 = 图层;
         }
-        self.管理器.重绘();
+        self.需要重绘.store(true, Ordering::Relaxed);
     }
 
     /// 改配色（位图颜色会在下一轮读取时重建）
@@ -709,7 +824,7 @@ impl 覆盖服务 {
             let mut 参 = 取锁(&self.参数);
             参.配色 = 新配色;
         }
-        self.管理器.重绘();
+        self.需要重绘.store(true, Ordering::Relaxed);
     }
 
     pub fn 停止(&mut self) {
@@ -727,16 +842,28 @@ impl Drop for 覆盖服务 {
     }
 }
 
+/// 工作线程要盯的目标（收成结构体，避免一排裸参数）
+#[derive(Clone, Copy)]
+struct 线程目标 {
+    进程号: u32,
+    游戏窗口: isize,
+    软件窗口: isize,
+}
+
 /// 唯一的工作线程：热键 → 门控 → 读数据 → 重绘
 fn 服务工作线程(
     共享: Arc<Mutex<共享状态>>,
     参数: Arc<Mutex<视图参数>>,
     管理器: Arc<l1_tools::覆盖窗口管理器>,
     停止: Arc<AtomicBool>,
-    进程号: u32,
-    游戏窗口: isize,
-    软件窗口: isize,
+    需要重绘: Arc<AtomicBool>,
+    目标: 线程目标,
 ) {
+    let 线程目标 {
+        进程号,
+        游戏窗口,
+        软件窗口,
+    } = 目标;
     l1_tools::诊断一行("服务线程启动".to_string());
     let mut 沿 = 热键::键沿::新建();
     let mut 当前可见 = false;
@@ -768,6 +895,10 @@ fn 服务工作线程(
     };
 
     while !停止.load(Ordering::Relaxed) {
+        // 参数改动（拖滑杆/改颜色）合并成一次重绘，避免每个 IPC 调用都排队一帧
+        if 需要重绘.swap(false, Ordering::Relaxed) {
+            管理器.重绘();
+        }
         let 结果 = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // 1) 热键
             {

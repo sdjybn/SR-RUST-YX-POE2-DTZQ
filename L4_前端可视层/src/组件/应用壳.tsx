@@ -30,8 +30,6 @@ export function 应用壳() {
   const [透明度, set透明度] = useState<透明度组>(默认透明度);
   const [百分比, set百分比] = useState(100);
   const [范围, set范围] = useState<[number, number]>([30, 250]);
-  // 纵向压缩比：1.0 = 不压缩（看着纵向拉长）；实机可调
-  const [纵向压缩, set纵向压缩] = useState(0.625);
 
   const 拉一次 = useCallback(async () => {
     try {
@@ -51,12 +49,10 @@ export function 应用壳() {
         set透明度(默认.透明度表);
         set百分比(默认.百分比);
         set范围([默认.最小百分比, 默认.最大百分比]);
-        set纵向压缩(默认.纵向压缩);
         void invoke("设置配色", { 颜色: 默认.配色 }).catch(() => {});
         void invoke("设置图层", { 图层: 默认.图层 }).catch(() => {});
         void invoke("设置透明度表", { 表: 默认.透明度表 }).catch(() => {});
         void invoke("设置百分比", { percent: 默认.百分比 }).catch(() => {});
-        void invoke("设置纵向压缩", { 压缩: 默认.纵向压缩 }).catch(() => {});
       } catch {
         /* 后端未就绪：保留首帧兜底值 */
       }
@@ -99,15 +95,6 @@ export function 应用壳() {
     set百分比(值);
     try {
       await invoke("设置百分比", { percent: 值 });
-    } catch (错误) {
-      toast.error(String(错误));
-    }
-  };
-
-  const 调纵向 = async (值: number) => {
-    set纵向压缩(值);
-    try {
-      await invoke("设置纵向压缩", { 压缩: 值 });
     } catch (错误) {
       toast.error(String(错误));
     }
@@ -231,19 +218,6 @@ export function 应用壳() {
             step={5}
             value={百分比}
             onChange={(事件) => void 调百分比(Number(事件.target.value))}
-          />
-          <div className="panel-head" style={{ marginTop: 8 }}>
-            <span className="panel-title">纵向比例</span>
-            <span className="panel-hint">{(纵向压缩 * 100).toFixed(0)}%</span>
-          </div>
-          <input
-            type="range"
-            className="opacity-range"
-            min={40}
-            max={100}
-            step={1}
-            value={Math.round(纵向压缩 * 100)}
-            onChange={(事件) => void 调纵向(Number(事件.target.value) / 100)}
           />
           <div className="kv-line">
             <span>玩家格</span>
