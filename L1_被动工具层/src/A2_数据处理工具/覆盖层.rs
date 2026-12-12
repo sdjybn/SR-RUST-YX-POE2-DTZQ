@@ -6,7 +6,10 @@ use dicengku::覆盖层::覆盖窗口::{
     覆盖窗口管理器, 覆盖窗口配置, 覆盖目标, 矩形口径, 绘制回调, 透明模式,
 };
 use windows::Win32::Foundation::{COLORREF, RECT};
-use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, HDC};
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC, DeleteObject,
+    FillRect, SelectObject, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+};
 
 /// 覆盖层透明方式：抠底 + 窗口级 alpha（位图背景用同一品红即镂空）
 pub const 抠底品红: u32 = 0x00FF_00FF;
@@ -249,4 +252,72 @@ pub fn 清屏(设备上下文: isize, 宽: i32, 高: i32) {
         );
         let _ = DeleteObject(画刷.into());
     }
+}
+/// 双缓冲：整帧先画在内存位图上，最后一次性 BitBlt 到窗口。
+/// 分层窗口上直接一段段画，合成器会把中间态也画出来 —— 那就是高频闪烁的来源。
+struct 缓冲 {
+    宽: i32,
+    高: i32,
+    内存DC: HDC,
+    位图: HBITMAP,
+    旧位图: HGDIOBJ,
+}
+
+impl 缓冲 {
+    fn 释放(&mut self) {
+        unsafe {
+            SelectObject(self.内存DC, self.旧位图);
+            let _ = DeleteObject(self.位图.into());
+            let _ = DeleteDC(self.内存DC);
+        }
+    }
+}
+
+thread_local! {
+    static 后缓冲: std::cell::RefCell<Option<缓冲>> = const { std::cell::RefCell::new(None) };
+}
+
+unsafe fn 建缓冲(设备上下文: HDC, 宽: i32, 高: i32) -> Option<缓冲> {
+    let 内存DC = CreateCompatibleDC(Some(设备上下文));
+    if 内存DC.is_invalid() {
+        return None;
+    }
+    let 位图 = CreateCompatibleBitmap(设备上下文, 宽, 高);
+    if 位图.is_invalid() {
+        let _ = DeleteDC(内存DC);
+        return None;
+    }
+    let 旧位图 = SelectObject(内存DC, 位图.into());
+    Some(缓冲 { 宽, 高, 内存DC, 位图, 旧位图 })
+}
+
+/// 开始一帧：返回离屏 DC（后续所有绘制都画在它上面）
+pub fn 双缓冲开始(设备上下文: isize, 宽: i32, 高: i32) -> isize {
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    后缓冲.with(|槽| {
+        let mut 槽 = 槽.borrow_mut();
+        let 需重建 = match 槽.as_ref() {
+            Some(b) => b.宽 != 宽 || b.高 != 高,
+            None => true,
+        };
+        if 需重建 {
+            if let Some(mut 旧) = 槽.take() {
+                旧.释放();
+            }
+            *槽 = unsafe { 建缓冲(设备上下文, 宽, 高) };
+        }
+        槽.as_ref().map(|b| b.内存DC.0 as isize).unwrap_or(设备上下文.0 as isize)
+    })
+}
+
+/// 结束一帧：一次性把离屏内容贴到窗口
+pub fn 双缓冲结束(设备上下文: isize, 宽: i32, 高: i32) {
+    let 目标 = HDC(设备上下文 as *mut _);
+    后缓冲.with(|槽| {
+        if let Some(b) = 槽.borrow().as_ref() {
+            unsafe {
+                let _ = BitBlt(目标, 0, 0, 宽, 高, Some(b.内存DC), 0, 0, SRCCOPY);
+            }
+        }
+    });
 }
