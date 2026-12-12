@@ -22,6 +22,10 @@ pub struct 应用状态 {
     pub 透明度: std::sync::atomic::AtomicU8,
     /// 覆盖层配色（界面可调），启动时带上
     pub 配色: Mutex<l3_command::配色>,
+    /// 图层开关（界面竖排勾选）
+    pub 图层: Mutex<l3_command::图层开关>,
+    /// 缩放百分比
+    pub 百分比: Mutex<f64>,
     pub 目标: Mutex<Option<目标窗口>>,
     pub 服务: Mutex<Option<覆盖服务>>,
     pub 配置路径: PathBuf,
@@ -32,6 +36,8 @@ impl 应用状态 {
         let 目标 = 读目标(&配置路径);
         Self {
             配色: Mutex::new(l3_command::配色::默认()),
+            图层: Mutex::new(l3_command::图层开关::默认()),
+            百分比: Mutex::new(100.0),
             透明度: std::sync::atomic::AtomicU8::new(190),
             目标: Mutex::new(目标),
             服务: Mutex::new(None),

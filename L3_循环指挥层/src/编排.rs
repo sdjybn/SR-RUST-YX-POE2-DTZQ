@@ -43,7 +43,7 @@ impl 视图模式 {
 }
 
 /// 覆盖层用到的颜色（都是 GDI COLORREF：0x00BBGGRR）
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct 配色 {
     /// 道路（可走区域内部）
     pub 道路: u32,
@@ -89,13 +89,57 @@ impl 配色 {
     }
 }
 
-#[derive(Clone, Copy)]
+/// 100% 对应的每格屏幕像素
+pub const 基准每格像素: f64 = 8.0;
+pub const 最小百分比: f64 = 20.0;
+pub const 最大百分比: f64 = 400.0;
+
+/// 每类内容单独开关，界面上竖排勾选，改动立刻生效
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct 图层开关 {
+    pub 道路: bool,
+    pub 墙体: bool,
+    pub 玩家: bool,
+    pub 怪物: bool,
+    pub 稀有: bool,
+    pub 传奇: bool,
+    pub 尸体: bool,
+    pub 宝箱: bool,
+    pub 其他实体: bool,
+}
+
+impl 图层开关 {
+    pub fn 默认() -> Self {
+        Self {
+            道路: true,
+            墙体: true,
+            玩家: true,
+            怪物: true,
+            稀有: true,
+            传奇: true,
+            尸体: true,
+            宝箱: true,
+            其他实体: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
 pub struct 视图参数 {
     pub 模式: 视图模式,
-    pub 缩放: f64,
+    /// 缩放百分比：100% = 基准每格像素
+    pub 百分比: f64,
     pub 偏移X: i32,
     pub 偏移Y: i32,
     pub 配色: 配色,
+    pub 图层: 图层开关,
+}
+
+impl 视图参数 {
+    /// 每格占几屏幕像素（由百分比换算，内部唯一入口）
+    pub fn 每格像素(&self) -> f64 {
+        (基准每格像素 * self.百分比 / 100.0).clamp(1.0, 200.0)
+    }
 }
 
 pub fn 默认视图参数() -> 视图参数 {
@@ -103,10 +147,11 @@ pub fn 默认视图参数() -> 视图参数 {
     let 起始整图 = std::env::var("DTZQ_起始模式").map(|v| v == "整图").unwrap_or(false);
     视图参数 {
         模式: if 起始整图 { 视图模式::整图 } else { 视图模式::跟随玩家 },
-        缩放: 默认缩放,
+        百分比: 100.0,
         偏移X: 0,
         偏移Y: 0,
         配色: 配色::默认(),
+        图层: 图层开关::默认(),
     }
 }
 
@@ -138,7 +183,7 @@ impl 共享状态 {
         混(self.格高 as u64);
         混(self.玩家像素.map(|(x, y)| ((x as u64) << 32) | (y as u32) as u64).unwrap_or(0));
         混(参数.模式 as u64);
-        混(参数.缩放.to_bits());
+        混(参数.每格像素().to_bits());
         混(参数.偏移X as u64);
         混(参数.偏移Y as u64);
         混(self.标记.len() as u64);
@@ -251,7 +296,7 @@ fn 说明文字(状态: &共享状态, 参数: &视图参数) -> String {
     format!(
         "POE2 地图增强 | {} | 缩放 {:.0} 像素/格 | 偏移({}, {}) | {} | 格 {}x{} | 静态号 {:#x}",
         参数.模式.名称(),
-        参数.缩放,
+        参数.每格像素(),
         参数.偏移X,
         参数.偏移Y,
         玩家,
@@ -300,6 +345,21 @@ fn 画标记层(
         }
         let dx = 框.目标左 + ((px - 框.源左) as f64 * 比例X) as i32;
         let dy = 框.目标上 + ((py - 框.源上) as f64 * 比例Y) as i32;
+        // 按图层开关过滤：关掉的类别直接不画
+        let 显示 = if !标记.存活 {
+            参数.图层.尸体
+        } else {
+            match 标记.类 {
+                l1_tools::实体类::Boss => 参数.图层.传奇,
+                l1_tools::实体类::稀有 => 参数.图层.稀有,
+                l1_tools::实体类::怪物 => 参数.图层.怪物,
+                l1_tools::实体类::宝箱 => 参数.图层.宝箱,
+                _ => 参数.图层.其他实体,
+            }
+        };
+        if !显示 {
+            continue;
+        }
         let 色 = match 标记.类 {
             _ if !标记.存活 => 参数.配色.尸体,
             l1_tools::实体类::Boss => 参数.配色.传奇,
@@ -343,7 +403,7 @@ fn 绘制(
                     图宽,
                     图高,
                     锚,
-                    参数.缩放,
+                    参数.每格像素(),
                     参数.偏移X,
                     参数.偏移Y,
                     l2_logic::等距投影::每格像素 as f64,
@@ -367,7 +427,7 @@ fn 绘制(
                 视图模式::跟随玩家 => 状态.玩家像素,
                 视图模式::整图 => 状态.整图玩家像素,
             };
-            if let Some((px, py)) = 玩家像素 {
+            if let Some((px, py)) = 玩家像素.filter(|_| 参数.图层.玩家) {
                 let 比例X = 框.目标宽 as f64 / 框.源宽.max(1) as f64;
                 let 比例Y = 框.目标高 as f64 / 框.源高.max(1) as f64;
                 if px >= 框.源左 && px < 框.源左 + 框.源宽 && py >= 框.源上 && py < 框.源上 + 框.源高 {
@@ -458,8 +518,8 @@ impl 覆盖服务 {
         }
     }
 
-    pub fn 缩放(&self) -> f64 {
-        取锁(&self.参数).缩放
+    pub fn 百分比(&self) -> f64 {
+        取锁(&self.参数).百分比
     }
 
     /// 运行时改覆盖层整体透明度（0~255）
@@ -467,11 +527,20 @@ impl 覆盖服务 {
         self.管理器.设置透明度(透明度);
     }
 
-    /// 运行时改缩放（屏幕像素/格）
-    pub fn 设置缩放(&self, 缩放: f64) {
+    /// 运行时改缩放百分比（100% = 基准每格像素）
+    pub fn 设置百分比(&self, 百分比: f64) {
         {
             let mut 参 = 取锁(&self.参数);
-            参.缩放 = 缩放.clamp(缩放最小, 缩放最大);
+            参.百分比 = 百分比.clamp(最小百分比, 最大百分比);
+        }
+        self.管理器.重绘();
+    }
+
+    /// 图层开关：立刻生效（道路/墙体变色需要重建位图，下一轮读取会做）
+    pub fn 设置图层(&self, 图层: 图层开关) {
+        {
+            let mut 参 = 取锁(&self.参数);
+            参.图层 = 图层;
         }
         self.管理器.重绘();
     }
@@ -509,6 +578,8 @@ fn 服务工作线程(
     let mut 沿 = 热键::键沿::新建();
     let mut 当前可见 = false;
     let mut 挖空缓存: Option<(i32, i32, i32, i32)> = None;
+    let mut 上次矩形: Option<(i32, i32, i32, i32)> = None;
+    let mut 矩形变化时刻 = std::time::Instant::now() - Duration::from_secs(9);
     let mut 上次读 = std::time::Instant::now() - Duration::from_secs(9);
     let mut 上次日志 = std::time::Instant::now();
     let mut 上次日志可见 = false;
@@ -521,6 +592,8 @@ fn 服务工作线程(
     let mut 上次标记: Vec<l1_tools::地图标记> = Vec::new();
     let mut 上次标记读 = std::time::Instant::now() - Duration::from_secs(9);
     let mut 上次标记格: Option<(i64, i64)> = None;
+    // 走到的宝箱记为「已交互」，本次运行内不再标出来
+    let mut 已交互: std::collections::HashSet<(i64, i64)> = std::collections::HashSet::new();
     let mut 已记 = [false; 8];
     let mut 记一次 = |序号: usize, 文本: &str| {
         if !已记[序号] {
@@ -558,13 +631,23 @@ fn 服务工作线程(
             if !应显示 {
                 return;
             }
-            // 3) 挖空软件窗口那块
+            // 3) 挖空软件窗口那块。
+            // 拖动/缩放软件本体时矩形每帧都在变，此时既不重设区域也不重绘，
+            // 否则会和拖动中的模态消息循环互相拖住（表现为卡死黑屏）。
             if 启用挖空 && 软件窗口 != 0 {
                 let 新矩形 = l1_tools::相对客户区矩形(软件窗口, 游戏窗口);
-                if 新矩形 != 挖空缓存 {
+                if 新矩形 != 上次矩形 {
+                    上次矩形 = 新矩形;
+                    矩形变化时刻 = std::time::Instant::now();
+                }
+                if 新矩形 != 挖空缓存 && 矩形变化时刻.elapsed() >= Duration::from_millis(250) {
                     挖空缓存 = 新矩形;
                     管理器.设置区域(新矩形);
                 }
+            }
+            let 正在拖动 = 矩形变化时刻.elapsed() < Duration::from_millis(250);
+            if 正在拖动 {
+                return;
             }
             // 4) 到点就读一次数据，读完立刻重绘（不靠签名判定）
             记一次(3, "挖空后");
@@ -579,6 +662,13 @@ fn 服务工作线程(
                     let 锁 = 取锁(&共享);
                     锁.玩家格
                 };
+                // 道路/墙体被关掉时等同透明（位图要重建）
+                let 图层 = 取锁(&参数).图层;
+                let 当前配色 = 配色 {
+                    道路: if 图层.道路 { 当前配色.道路 } else { l2_logic::掩码::抠底品红 },
+                    墙体: if 图层.墙体 { 当前配色.墙体 } else { l2_logic::掩码::抠底品红 },
+                    ..当前配色
+                };
                 let 换色 =
                     当前配色.道路 != 上次配色.道路 || 当前配色.墙体 != 上次配色.墙体;
                 let 号 = if 换色 { 0 } else { 上次号 };
@@ -590,8 +680,23 @@ fn 服务工作线程(
                 let 重读标记 = 走远了 || 上次标记读.elapsed() >= Duration::from_millis(750);
                 记一次(4, "读数据前");
                 match 一把读取(进程号, 号, 上次图.clone(), 当前配色, &上次标记, 重读标记) {
-                    Ok(新) => {
+                    Ok(mut 新) => {
                         if 重读标记 {
+                            // 玩家 4 格内的宝箱视为已交互
+                            if let Some((px, py)) = 新.玩家格 {
+                                for 标记 in &新.标记 {
+                                    if matches!(标记.类, l1_tools::实体类::宝箱) {
+                                        let dx = (标记.格.0 - px).abs();
+                                        let dy = (标记.格.1 - py).abs();
+                                        if dx + dy <= 4 {
+                                            已交互.insert(标记.格);
+                                        }
+                                    }
+                                }
+                            }
+                            新.标记.retain(|m| {
+                                !matches!(m.类, l1_tools::实体类::宝箱) || !已交互.contains(&m.格)
+                            });
                             上次标记 = 新.标记.clone();
                             上次标记读 = std::time::Instant::now();
                             上次标记格 = 新.玩家格;

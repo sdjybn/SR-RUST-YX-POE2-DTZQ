@@ -42,3 +42,26 @@ export const 默认颜色: 颜色组 = {
   传奇: "#ffaa00",
   尸体: "#606060",
 };
+export interface 图层组 {
+  道路: boolean;
+  墙体: boolean;
+  玩家: boolean;
+  怪物: boolean;
+  稀有: boolean;
+  传奇: boolean;
+  尸体: boolean;
+  宝箱: boolean;
+  其他实体: boolean;
+}
+
+export const 默认图层: 图层组 = {
+  道路: true,
+  墙体: true,
+  玩家: true,
+  怪物: true,
+  稀有: true,
+  传奇: true,
+  尸体: true,
+  宝箱: true,
+  其他实体: true,
+};

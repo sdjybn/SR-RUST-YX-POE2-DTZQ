@@ -31,8 +31,8 @@ pub fn 构建应用() -> tauri::Builder<tauri::Wry> {
                 tauri::WebviewUrl::App("index.html".into()),
             )
             .title("POE2地图增强")
-            .inner_size(720.0, 460.0)
-            .min_inner_size(680.0, 420.0)
+            .inner_size(430.0, 840.0)
+            .min_inner_size(400.0, 600.0)
             .decorations(false)
             .always_on_top(true)
             .visible(true)

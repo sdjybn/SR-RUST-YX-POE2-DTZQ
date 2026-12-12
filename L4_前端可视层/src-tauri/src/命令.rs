@@ -84,8 +84,66 @@ pub fn 启动覆盖层(状态: State<应用状态>, 窗口: tauri::WebviewWindow
     if let Ok(配色) = 状态.配色.lock() {
         服务.设置配色(*配色);
     }
+    if let Ok(图层) = 状态.图层.lock() {
+        服务.设置图层(*图层);
+    }
+    if let Ok(百分比) = 状态.百分比.lock() {
+        服务.设置百分比(*百分比);
+    }
     if let Ok(mut 槽) = 状态.服务.lock() {
         *槽 = Some(服务);
+    }
+    Ok(())
+}
+
+/// 界面传上来的图层开关
+#[derive(serde::Deserialize, Clone)]
+pub struct 图层组 {
+    pub 道路: bool,
+    pub 墙体: bool,
+    pub 玩家: bool,
+    pub 怪物: bool,
+    pub 稀有: bool,
+    pub 传奇: bool,
+    pub 尸体: bool,
+    pub 宝箱: bool,
+    pub 其他实体: bool,
+}
+
+#[tauri::command]
+pub fn 设置图层(状态: State<应用状态>, 图层: 图层组) -> Result<(), String> {
+    let 新 = l3_command::图层开关 {
+        道路: 图层.道路,
+        墙体: 图层.墙体,
+        玩家: 图层.玩家,
+        怪物: 图层.怪物,
+        稀有: 图层.稀有,
+        传奇: 图层.传奇,
+        尸体: 图层.尸体,
+        宝箱: 图层.宝箱,
+        其他实体: 图层.其他实体,
+    };
+    if let Ok(mut 存) = 状态.图层.lock() {
+        *存 = 新;
+    }
+    if let Ok(服务) = 状态.服务.lock() {
+        if let Some(服务) = 服务.as_ref() {
+            服务.设置图层(新);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn 设置百分比(状态: State<应用状态>, percent: f64) -> Result<(), String> {
+    let 值 = percent.clamp(20.0, 400.0);
+    if let Ok(mut 存) = 状态.百分比.lock() {
+        *存 = 值;
+    }
+    if let Ok(服务) = 状态.服务.lock() {
+        if let Some(服务) = 服务.as_ref() {
+            服务.设置百分比(值);
+        }
     }
     Ok(())
 }
@@ -128,14 +186,7 @@ pub fn 设置配色(状态: State<应用状态>, 颜色: 颜色组) -> Result<()
 /// 调缩放（屏幕像素/格），跑着立即生效
 #[tauri::command]
 pub fn 设置缩放(状态: State<应用状态>, level: f64) -> Result<(), String> {
-    let 值 = level.clamp(1.0, 80.0);
-    if let Ok(服务) = 状态.服务.lock() {
-        if let Some(服务) = 服务.as_ref() {
-            服务.设置缩放(值);
-        }
-    }
-    记一行(format!("设置缩放 {值}"));
-    Ok(())
+    设置百分比(状态, level)
 }
 
 /// 调覆盖层整体透明度（0~255）。窗口在跑就立刻生效，没跑就记下来，下次启动用
@@ -224,6 +275,8 @@ pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 
         设置透明度,
         设置配色,
         设置缩放,
+        设置百分比,
+        设置图层,
         读取覆盖状态
     ]
 }
