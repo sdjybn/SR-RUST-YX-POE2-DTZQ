@@ -2,7 +2,8 @@
 
 use crate::编排::{视图参数, 视图模式, 偏移步长, 缩放最大, 缩放最小, 默认缩放};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_DOWN, VK_F8, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_UP,
+    GetAsyncKeyState, VK_CONTROL, VK_DOWN, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_TAB,
+    VK_UP,
 };
 
 pub struct 键沿 {
@@ -65,7 +66,9 @@ pub fn 处理(沿: &mut 键沿, 参: &mut 视图参数) {
         参.偏移X = 0;
         参.偏移Y = 0;
     }
-    if 边沿(&mut 沿.切换, 按下(VK_F8.0)) {
+    // 整图对照：Ctrl+Tab（Ctrl 按住 + Tab 按下的那一下）
+    let 切换键 = 按下(VK_TAB.0) && 按下(VK_CONTROL.0);
+    if 边沿(&mut 沿.切换, 切换键) {
         参.模式 = match 参.模式 {
             视图模式::跟随玩家 => 视图模式::整图,
             视图模式::整图 => 视图模式::跟随玩家,

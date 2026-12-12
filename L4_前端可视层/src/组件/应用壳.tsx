@@ -116,7 +116,7 @@ export function 应用壳() {
         </section>
 
         <div className="hotkey-hint">
-          热键：PageUp / PageDown 缩放 · 方向键微调锚点 · Home 复位 · F8 整图对照
+          热键：PageUp / PageDown 缩放 · 方向键微调锚点 · Home 复位 · Ctrl+Tab 整图对照
         </div>
       </div>
     </div>

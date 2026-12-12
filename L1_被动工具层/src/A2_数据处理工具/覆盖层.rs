@@ -202,3 +202,24 @@ pub fn 填充矩形(设备上下文: isize, 左: i32, 上: i32, 右: i32, 下: i
         let _ = DeleteObject(画刷.into());
     }
 }
+/// 在指定位置画一个小十字（整图模式下标玩家）
+pub fn 画标记(设备上下文: isize, cx: i32, cy: i32, 颜色: u32, 臂长: i32) {
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画刷 = CreateSolidBrush(COLORREF(颜色));
+        if 画刷.is_invalid() {
+            return;
+        }
+        let _ = FillRect(
+            设备上下文,
+            &RECT { left: cx - 臂长, top: cy - 2, right: cx + 臂长 + 1, bottom: cy + 3 },
+            画刷,
+        );
+        let _ = FillRect(
+            设备上下文,
+            &RECT { left: cx - 2, top: cy - 臂长, right: cx + 3, bottom: cy + 臂长 + 1 },
+            画刷,
+        );
+        let _ = DeleteObject(画刷.into());
+    }
+}

@@ -10,7 +10,10 @@ use l2_logic::{建掩码, 掩码图, 算跟随框, 算整图框};
 
 use crate::热键;
 
-pub const 走格色: u32 = 0x0044_CC66;
+/// 可走区域内部：暗一档，做背景
+pub const 走格色: u32 = 0x0033_7A4A;
+/// 可走区域边缘：亮一档，做轮廓
+pub const 边缘色: u32 = 0x0066_FF99;
 pub const 玩家色: u32 = 0x0022_2BFF;
 pub const 默认缩放: f64 = 20.0;
 pub const 缩放最小: f64 = 4.0;
@@ -18,7 +21,8 @@ pub const 缩放最大: f64 = 80.0;
 pub const 偏移步长: i32 = 4;
 pub const 默认窗口类名: &str = "POE2_MAP_OVERLAY_DTZQ";
 const 读间隔毫秒: u64 = 250;
-const 重绘间隔毫秒: u64 = 70;
+// 热键靠轮询采样，间隔太大 Ctrl+Tab 这种快速组合键会被漏掉
+const 重绘间隔毫秒: u64 = 40;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum 视图模式 {
@@ -114,6 +118,7 @@ pub fn 一把读取(
             地形.格高,
             |x, y| 地形.可走值(x, y) == Some(0),
             走格色,
+            边缘色,
         )))
     };
 
@@ -206,8 +211,21 @@ fn 绘制(
                 (框.目标左, 框.目标上, 框.目标宽, 框.目标高),
             );
         }
-        if 参数.模式 == 视图模式::跟随玩家 {
-            画十字(设备上下文, 窗宽, 窗高, 玩家色, 8, 1);
+        match 参数.模式 {
+            视图模式::跟随玩家 => 画十字(设备上下文, 窗宽, 窗高, 玩家色, 8, 1),
+            视图模式::整图 => {
+                // 整图里也要看得见自己在哪：把玩家像素换算到整图目标框上
+                if let (Some((px, py)), Some(框)) = (
+                    状态.玩家像素,
+                    Some(算整图框(窗宽, 窗高, 图像.宽(), 图像.高())),
+                ) {
+                    let 比例X = 框.目标宽 as f64 / 框.源宽.max(1) as f64;
+                    let 比例Y = 框.目标高 as f64 / 框.源高.max(1) as f64;
+                    let dx = 框.目标左 + ((px - 框.源左) as f64 * 比例X) as i32;
+                    let dy = 框.目标上 + ((py - 框.源上) as f64 * 比例Y) as i32;
+                    l1_tools::画标记(设备上下文, dx, dy, 玩家色, 7);
+                }
+            }
         }
     }
     写标签(设备上下文, 24, 56, &说明文字(状态, 参数), 18, 0x00FFFFFF, 0x0020_1414);
@@ -311,7 +329,7 @@ pub fn 运行(窗口类名: &str) -> Result<(), String> {
     let 窗口句柄 = l1_tools::找游戏主窗口(游戏.进程ID())
         .ok_or_else(|| "没找到游戏主窗口".to_string())?;
     println!("游戏窗口句柄={窗口句柄:#x}");
-    println!("热键: PageUp/PageDown 缩放 | 方向键 锚点微调 | Home 复位 | F8 切换整图/跟随");
+    println!("热键: PageUp/PageDown 缩放 | 方向键 锚点微调 | Home 复位 | Ctrl+Tab 整图对照");
 
     let _服务 = 覆盖服务::启动(游戏.进程ID(), 窗口句柄, 窗口类名)?;
     println!("覆盖层已启动（Ctrl+C 退出）");
