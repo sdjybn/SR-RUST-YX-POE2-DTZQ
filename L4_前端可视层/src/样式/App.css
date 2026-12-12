@@ -1,0 +1,539 @@
+:root {
+  --gold: var(--zs-tubiao-jin);
+  --gold-bright: var(--zs-wenzi-qiangdiao);
+  --bg: var(--zs-beijing-yemian);
+  --titlebar-bg: var(--zs-beijing-biaomian);
+  --panel-bg: var(--zs-beijing-biaomian);
+  --text-primary: var(--zs-wenzi-zhuyao);
+  --text-muted: var(--zs-wenzi-ruohua);
+  --font-family: var(--zs-ziti);
+  --font-size-特小: var(--zs-zihao-texiao);
+  --font-size-小: var(--zs-zihao-xiao);
+  --font-size-普通: var(--zs-zihao-putong);
+  --font-size-大: var(--zs-zihao-da);
+  --font-size: var(--font-size-普通);
+  --border: var(--zs-bianjie-putong);
+  --page-padding: var(--zs-bianju-yemian);
+}
+
+* { box-sizing: border-box; }
+*, ::before, ::after { border-width: 0; border-style: solid; border-color: currentColor; }
+html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+html { background: var(--bg); }
+button, select, input, textarea { font: inherit; }
+button { border: 0; }
+
+.app-shell {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  background-image: var(--zs-biaoqianye-beijing-image, none);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: var(--font-size);
+  overflow: hidden;
+}
+
+/* ---------- 标题栏 ---------- */
+.titlebar {
+  flex-shrink: 0;
+  height: var(--zs-dinglan-gaodu, 40px);
+  padding-left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--titlebar-bg);
+  user-select: none;
+}
+.titlebar-title { color: var(--gold-bright); font-size: var(--font-size-大); font-weight: 700; }
+.titlebar-version { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-小); }
+.titlebar-target {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 260px;
+  height: 26px;
+  margin-left: 10px;
+  padding: 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--zs-bianjie-putong);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-kongjian);
+  color: var(--zs-wenzi-ruohua);
+  font-size: var(--font-size-特小);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.titlebar-target:hover { border-color: var(--zs-bianjie-qiang); background: var(--zs-beijing-kongjian-xuanting); color: var(--text-primary); }
+.titlebar-target.is-bound { border-color: var(--zs-zhuangtai-chenggong); color: var(--zs-zhuangtai-chenggong); }
+
+/* 选择目标窗口 */
+.picker-mask {
+  position: fixed;
+  inset: 0;
+  background: var(--zs-zhezhao);
+  display: grid;
+  place-items: center;
+  z-index: 50;
+}
+.picker {
+  width: 560px;
+  max-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--gold);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-fuceng);
+  box-shadow: 0 8px 32px var(--zs-yinying);
+}
+.picker-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.picker-title-bar { color: var(--gold-bright); font-weight: 700; }
+.picker-gap { flex: 1; }
+.picker-list { overflow: auto; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+.picker-empty { padding: 24px; text-align: center; color: var(--zs-wenzi-ruohua); }
+.picker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-biaomian);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+.picker-row:hover { border-color: var(--zs-jiaodian); background: var(--zs-beijing-kongjian-xuanting); }
+.picker-item-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker-pid { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); font-family: Consolas, monospace; }
+.titlebar-spacer { flex: 1; min-width: 16px; height: 100%; }
+.titlebar-actions { height: 100%; display: flex; align-items: center; }
+.titlebar-button {
+  width: 36px; height: 100%;
+  display: grid; place-items: center;
+  background: transparent; color: var(--zs-wenzi-ruohua);
+  cursor: pointer;
+}
+.titlebar-button:hover { background: var(--zs-beijing-kongjian-xuanting); color: var(--text-primary); }
+.titlebar-button.is-pinned { color: var(--gold-bright); }
+.titlebar-button.close:hover { background: var(--zs-zhuangtai-weixian); color: #fff; }
+
+.status-pill {
+  padding: 2px 8px;
+  border: 1px solid var(--zs-bianjie-ruo);
+  border-radius: 10px;
+  font-size: var(--font-size-特小);
+  color: var(--zs-wenzi-ruohua);
+  white-space: nowrap;
+}
+.status-pill.is-ok { border-color: var(--zs-zhuangtai-chenggong); color: var(--zs-zhuangtai-chenggong); }
+.status-pill.is-warn { border-color: var(--zs-zhuangtai-jinggao); color: var(--zs-zhuangtai-jinggao); }
+.status-pill.is-idle { border-color: var(--zs-bianjie-ruo); color: var(--zs-wenzi-ruohua); }
+
+/* ---------- 状态条 ---------- */
+.banner {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px var(--page-padding);
+  border-bottom: 1px solid var(--zs-zhuangtai-weixian);
+  background: color-mix(in srgb, var(--zs-zhuangtai-weixian) 22%, transparent);
+  color: #ffd9d4;
+  font-size: var(--font-size-小);
+}
+.banner strong { color: #fff; }
+
+.status-strip {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  padding: 10px var(--page-padding);
+  border-bottom: 1px solid var(--border);
+  background: var(--zs-beijing-biaomian);
+}
+.res-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.res-name { flex: 0 0 auto; color: var(--text-muted); font-size: var(--font-size-小); }
+.res-track {
+  flex: 1; min-width: 40px; height: 10px;
+  border: 1px solid var(--zs-bianjie-ruo);
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+.res-fill { display: block; height: 100%; transition: width 120ms linear; }
+.res-value { flex: 0 0 auto; font-family: Consolas, monospace; font-size: var(--font-size-小); color: var(--text-primary); }
+.res-pct {
+  flex: 0 0 52px;
+  text-align: right;
+  font-family: Consolas, monospace;
+  font-size: var(--font-size-小);
+  color: var(--gold-bright);
+}
+
+/* ---------- 页面 ---------- */
+.conn-hint {
+  flex-shrink: 0;
+  padding: 5px var(--page-padding);
+  border-bottom: 1px solid var(--zs-bianjie-ruo);
+  background: color-mix(in srgb, var(--zs-zhuangtai-jinggao) 12%, transparent);
+  color: var(--zs-zhuangtai-jinggao);
+  font-size: var(--font-size-特小);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell-content { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.page {
+  flex: 1; min-height: 0;
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 10px var(--page-padding) 8px;
+}
+.page-head { display: flex; align-items: center; gap: 10px; }
+.page-title { color: var(--gold-bright); font-size: var(--font-size-大); font-weight: 700; }
+.page-hint { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+.page-head-gap { flex: 1; }
+
+.hotkey-wrap { display: inline-flex; align-items: center; gap: 6px; }
+.hotkey-label { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-小); }
+.hotkey-btn {
+  min-width: 96px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--gold);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-kongjian);
+  color: var(--gold-bright);
+  font-family: Consolas, monospace;
+  font-size: var(--font-size-小);
+  cursor: pointer;
+}
+.hotkey-btn:hover { background: var(--zs-beijing-kongjian-xuanting); }
+.hotkey-btn.is-recording { border-color: var(--zs-zhuangtai-jinggao); color: var(--zs-zhuangtai-jinggao); }
+
+/* ---------- 药水分组 ---------- */
+.group-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 10px 6px;
+  border: 1px solid var(--zs-bianjie-ruo);
+  border-radius: var(--zs-yuanjiao);
+  background: color-mix(in srgb, var(--zs-beijing-biaomian) 80%, transparent);
+}
+.group-panel-head { display: flex; align-items: center; gap: 10px; }
+.group-panel-title { color: var(--gold-bright); font-size: var(--font-size-小); font-weight: 600; }
+.group-panel-hint { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+.group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 176px;
+  overflow-y: auto;
+}
+.group-empty { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+.group-block {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 3px 0 4px;
+  border-bottom: 1px dashed var(--zs-bianjie-ruo);
+}
+.group-block:last-child { border-bottom: 0; padding-bottom: 0; }
+.group-line { display: flex; align-items: center; gap: 6px; }
+.group-chain {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-left: 40px;
+}
+.step { align-self: center; }
+.group-name {
+  flex: 0 0 auto;
+  min-width: 34px;
+  color: var(--gold-bright);
+  font-size: var(--font-size-小);
+  font-weight: 600;
+}
+.group-tag-label { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+.group-sep { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); margin-left: 4px; }
+.field.group-sel { width: 100px; height: 24px; padding: 0 4px; font-size: var(--font-size-特小); }
+.field.group-num { width: 68px; height: 24px; padding: 0 6px; }
+.chain { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--zs-bianjie-putong);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-kongjian);
+  white-space: nowrap;
+}
+.step-no { color: var(--gold-bright); font-weight: 700; font-size: var(--font-size-小); }
+.field.step-num { width: 76px; height: 21px; padding: 0 5px; }
+.step-unit { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+.step-ops { display: inline-flex; align-items: center; }
+.step-btn {
+  width: 18px; height: 20px;
+  display: grid; place-items: center;
+  padding: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--zs-wenzi-ruohua);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.step-btn:hover:not(:disabled) { background: var(--zs-beijing-kongjian-xuanting); }
+.step-btn:hover:not(:disabled) { color: var(--gold-bright); }
+.step-btn.is-del:hover:not(:disabled) { color: var(--zs-zhuangtai-weixian); }
+.step-btn:disabled { opacity: 0.25; cursor: default; }
+.step-arrow { color: var(--zs-tubiao-jin); opacity: 0.9; font-size: 12px; margin: 0 2px 0 3px; }
+.field.step-add { width: 92px; height: 24px; padding: 0 4px; font-size: var(--font-size-特小); }
+.group-del {
+  width: 20px; height: 20px;
+  flex: 0 0 auto;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--zs-wenzi-ruohua);
+  cursor: pointer;
+}
+.group-del:hover { background: var(--zs-zhuangtai-weixian); color: #fff; }
+.group-tag { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+.group-tag.is-on {
+  padding: 1px 6px;
+  border: 1px solid var(--gold);
+  border-radius: 9px;
+  color: var(--gold-bright);
+}
+
+.save-state {
+  min-width: 64px;
+  text-align: right;
+  color: var(--zs-zhuangtai-chenggong);
+  font-size: var(--font-size-特小);
+}
+
+.grid-head, .grid-row {
+  display: grid;
+  grid-template-columns: 44px 100px 116px 96px 108px 116px 66px 62px 78px;
+  gap: 8px;
+  align-items: center;
+}
+.grid-head {
+  padding: 0 10px 6px;
+  color: var(--zs-wenzi-ruohua);
+  font-size: var(--font-size-特小);
+  border-bottom: 1px solid var(--zs-bianjie-ruo);
+}
+.rows { display: flex; flex-direction: column; gap: 6px; }
+.grid-row {
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-biaomian);
+}
+.grid-row:hover { border-color: var(--zs-bianjie-qiang); }
+/* 进了组的药剂：自身条件/冷却/抖动全部不生效，整行置灰只留「分组」标记 */
+.grid-row.is-locked { background: color-mix(in srgb, var(--zs-beijing-biaomian) 45%, transparent); }
+.grid-row.is-locked .slot { border-color: var(--zs-bianjie-putong); color: var(--zs-wenzi-ruohua); }
+.grid-row.is-locked .field:disabled { opacity: 0.32; }
+.grid-row.is-locked .unit { opacity: 0.5; }
+.slot {
+  display: grid; place-items: center;
+  width: 28px; height: 28px;
+  border: 1px solid var(--gold);
+  border-radius: 50%;
+  color: var(--gold-bright);
+  font-weight: 700;
+}
+
+.field {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--zs-bianjie-putong);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-kongjian);
+  color: var(--text-primary);
+  font-size: var(--font-size-小);
+  outline: none;
+}
+.field:focus { border-color: var(--zs-jiaodian); }
+/* 数字框隐藏原生上下箭头：它会挤占宽度，把 4 位以上的数值截掉 */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.field:disabled { opacity: 0.45; }
+.num-wrap { display: flex; align-items: center; gap: 4px; }
+.num { text-align: right; font-family: Consolas, monospace; }
+.unit { color: var(--zs-wenzi-ruohua); font-size: var(--font-size-特小); }
+
+.cd { font-family: Consolas, monospace; font-size: var(--font-size-小); color: var(--zs-wenzi-ruohua); }
+.cd.is-ready { color: var(--zs-zhuangtai-chenggong); }
+
+.btn {
+  height: var(--zs-gaodu-kongjian, 32px);
+  padding: 0 14px;
+  border: 1px solid var(--zs-bianjie-putong);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-kongjian);
+  color: var(--text-primary);
+  font-size: var(--font-size-小);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { border-color: var(--zs-bianjie-qiang); background: var(--zs-beijing-kongjian-xuanting); }
+.btn-ghost { height: 28px; padding: 0 10px; font-size: var(--font-size-特小); }
+.btn-primary {
+  border-color: var(--gold);
+  background: var(--zs-beijing-xuanzhong);
+  color: var(--gold-bright);
+  font-weight: 600;
+}
+.btn-primary:disabled { opacity: 0.5; cursor: default; }
+
+.page-foot {
+  margin-top: auto;
+  display: flex; align-items: center; gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: var(--font-size-特小);
+}
+.log-title { color: var(--zs-wenzi-ruohua); }
+.log-list { flex: 1; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ─── POE2地图增强 ─── */
+.shell-content {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 14px;
+  height: calc(100% - var(--zs-biaoti-gaodu));
+  overflow-y: auto;
+}
+
+.panel {
+  border: 1px solid var(--zs-bianjie-ruo);
+  border-radius: var(--zs-yuanjiao);
+  background: var(--zs-beijing-kongjian);
+  padding: 12px 14px;
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.panel-title {
+  font-size: var(--zs-zihao-xiao);
+  letter-spacing: 2px;
+  color: var(--zs-wenzi-qiangdiao);
+}
+
+.panel-hint {
+  font-size: var(--zs-zihao-texiao);
+  color: var(--zs-wenzi-ruohua);
+}
+
+.target-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.target-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.target-title {
+  font-size: var(--zs-zihao-putong);
+  color: var(--zs-wenzi-zhuyao);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.target-title.is-empty {
+  color: var(--zs-wenzi-ruohua);
+}
+
+.target-meta {
+  margin-top: 4px;
+  font-size: var(--zs-zihao-texiao);
+  color: var(--zs-wenzi-ruohua);
+}
+
+.launch {
+  height: 56px;
+  border: 1px solid var(--zs-jiaodian);
+  border-radius: var(--zs-yuanjiao);
+  background: linear-gradient(180deg, rgba(200, 162, 76, 0.34), rgba(200, 162, 76, 0.16));
+  color: var(--zs-wenzi-zhuyao);
+  font-family: var(--zs-ziti);
+  font-size: var(--zs-zihao-da);
+  letter-spacing: 4px;
+  cursor: pointer;
+  transition: background var(--zs-dongxiao-kuai) linear;
+}
+
+.launch:hover:not(:disabled) {
+  background: linear-gradient(180deg, rgba(200, 162, 76, 0.48), rgba(200, 162, 76, 0.24));
+}
+
+.launch:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.launch.is-stop {
+  border-color: var(--zs-zhuangtai-weixian);
+  background: linear-gradient(180deg, rgba(197, 59, 50, 0.36), rgba(197, 59, 50, 0.16));
+}
+
+.kv {
+  display: grid;
+  grid-template-columns: 68px 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: var(--zs-zihao-xiao);
+}
+
+.kv dt {
+  color: var(--zs-wenzi-ruohua);
+}
+
+.kv dd {
+  margin: 0;
+  color: var(--zs-wenzi-zhuyao);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kv dd.is-muted {
+  color: var(--zs-wenzi-ruohua);
+}
+
+.hotkey-hint {
+  font-size: var(--zs-zihao-texiao);
+  color: var(--zs-wenzi-ruohua);
+  text-align: center;
+}

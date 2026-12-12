@@ -3,7 +3,7 @@
 use poe_current::{游戏世界, 进程};
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible,
+    EnumWindows, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
 };
 
 /// 必须持有游戏进程对象本身：句柄随该对象销毁而关闭，
@@ -113,4 +113,69 @@ pub fn 诊断区域(句柄: isize) -> String {
 }
 pub fn 读地图信息(句柄: isize) -> Result<游戏世界::地图信息, String> {
     游戏世界::读地图信息(句柄)
+}
+/// 可选的目标窗口（给界面「选择目标程序」用）
+#[derive(Clone, Debug)]
+pub struct 窗口条目 {
+    pub 标题: String,
+    pub pid: u32,
+    pub hwnd: isize,
+}
+
+pub fn 列举窗口() -> Vec<窗口条目> {
+    struct 载体 {
+        结果: Vec<窗口条目>,
+    }
+    unsafe extern "system" fn 回调(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+        let 载体 = unsafe { &mut *(lparam.0 as *mut 载体) };
+        if !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return windows::core::BOOL(1);
+        }
+        let mut pid = 0u32;
+        let _ = unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid == 0 {
+            return windows::core::BOOL(1);
+        }
+        let mut 标题缓冲 = [0u16; 512];
+        let 长 = unsafe { GetWindowTextW(hwnd, &mut 标题缓冲) };
+        let 标题 = String::from_utf16_lossy(&标题缓冲[..长.max(0) as usize])
+            .trim()
+            .to_string();
+        if 标题.is_empty() {
+            return windows::core::BOOL(1);
+        }
+        let mut 类名缓冲 = [0u16; 256];
+        let 类长 = unsafe { GetClassNameW(hwnd, &mut 类名缓冲) };
+        let 类名 = String::from_utf16_lossy(&类名缓冲[..类长.max(0) as usize]);
+        // 过滤掉本产品自己的覆盖窗与界面窗
+        if 类名.contains("DTZQ") || 类名.contains("OVERLAY") {
+            return windows::core::BOOL(1);
+        }
+        载体.结果.push(窗口条目 {
+            标题,
+            pid,
+            hwnd: hwnd.0 as isize,
+        });
+        windows::core::BOOL(1)
+    }
+
+    let mut 载体 = 载体 { 结果: Vec::new() };
+    unsafe {
+        let _ = EnumWindows(Some(回调), LPARAM(&mut 载体 as *mut 载体 as isize));
+    }
+    载体.结果.sort_by(|a, b| a.标题.cmp(&b.标题));
+    载体.结果
+}
+
+/// 按进程号连接（界面选中的目标可能不是第一个客户端）
+pub fn 连接进程(进程号: u32) -> Result<游戏连接, String> {
+    let 进程 = 进程::列出游戏进程(None)
+        .into_iter()
+        .find(|p| p.进程ID == 进程号)
+        .ok_or_else(|| format!("找不到进程 {进程号}"))?;
+    Ok(游戏连接 { 内部: 进程 })
+}
+
+pub fn 窗口是否有效(句柄: isize) -> bool {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(句柄 as *mut _))).as_bool() }
 }

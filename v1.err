@@ -1,0 +1,10 @@
+       Fresh unicode-ident v1.0.26
+       Fresh proc-macro2 v1.0.107
+       Fresh quote v1.0.47
+       Fresh syn v3.0.6
+       Fresh windows-link v0.2.1
+       Fresh syn v2.0.119
+       Fresh synstructure v0.14.0
+       Fresh zerofrom-derive v0.1.8
+   Compiling zerofrom v0.1.8
+     Running `sccache E:\编程技术栈\Rust语言技术栈\Rust编译器工具链\toolchains\stable-x86_64-pc-windows-msvc\bin\rustc.exe --crate-name zerofrom --edition=2021 E:\编程技术栈\Rust语言技术栈\cargo依赖与命令\registry\src\index.crates.io-1949cf8c6b5b557f\zerofrom-0.1.8\src\lib.rs --error-format=json --json=diagnostic-rendered-ansi,artifacts,future-incompat --crate-type lib --emit=dep-info,metadata,link -C opt-level=3 -C embed-bitcode=no -C debuginfo=2 -C debug-assertions=on --cfg "feature=\"derive\"" --check-cfg cfg(docsrs,test) --check-cfg "cfg(feature, values(\"alloc\", \"default\", \"derive\"))" -C metadata=0f5d278aa68f51d7 -C extra-filename=-518c3b13f959d77c --out-dir E:\AIcode\02-产品-对外发布\私人-rust-游戏-POE2-地图增强\target\debug\deps -L dependency=E:\AIcode\02-产品-对外发布\私人-rust-游戏-POE2-地图增强\target\debug\deps --extern zerofrom_derive=E:\AIcode\02-产品-对外发布\私人-rust-游戏-POE2-地图增强\target\debug\deps\zerofrom_derive-5172c9fc70f47677.dll --cap-lints allow`

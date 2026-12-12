@@ -1,0 +1,22 @@
+[package]
+name = "poe2-dtzq"
+version.workspace = true
+edition = "2021"
+description = "POE2 地图增强"
+
+[lib]
+name = "poe2_dtzq_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+l1-tools = { path = "../../L1_被动工具层" }
+l3-command = { path = "../../L3_循环指挥层" }
+
+[lints]
+workspace = true

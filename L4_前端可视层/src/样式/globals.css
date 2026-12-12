@@ -1,0 +1,97 @@
+@tailwind components;
+@tailwind utilities;
+
+/* 站神同款主题「暗·暗金」深色令牌（从 主题模型.rs 色彩数学精确派生） */
+:root {
+  color-scheme: dark;
+  /* 背景 */
+  --zs-beijing-yemian: #000000;
+  --zs-beijing-biaomian: rgba(32, 31, 29, 0.90);
+  --zs-beijing-fuceng: #403e3a;
+  --zs-beijing-kongjian: #302f2c;
+  --zs-beijing-kongjian-xuanting: rgba(200, 162, 76, 0.22);
+  --zs-beijing-xuanzhong: rgba(200, 162, 76, 0.30);
+  --zs-beijing-jinyong: rgba(32, 31, 29, 0.55);
+  /* 文字 */
+  --zs-wenzi-zhuyao: #ffffff;
+  --zs-wenzi-ruohua: #c7b792;
+  --zs-wenzi-qiangdiao: #d6b979;
+  --zs-wenzi-zhu-se-mian: #000000;
+  /* 边框 */
+  --zs-bianjie-qiang: #bcb8ae;
+  --zs-bianjie-putong: #a59f92;
+  --zs-bianjie-ruo: #938c7d;
+  /* 焦点/图标 */
+  --zs-jiaodian: #ceab5e;
+  --zs-tubiao-jin: #c8a24c;
+  --zs-tubiao-yin: #cec0a0;
+  /* 状态 */
+  --zs-zhuangtai-chenggong: #4fc26b;
+  --zs-zhuangtai-jinggao: #f59e0b;
+  --zs-zhuangtai-weixian: #c53b32;
+  --zs-zhuangtai-xinxi: #8e9a88;
+  /* 遮罩/阴影 */
+  --zs-zhezhao: rgba(0, 0, 0, 0.58);
+  --zs-yinying: rgba(0, 0, 0, 0.56);
+  --zs-yinying-fanwei: 14px;
+  /* 尺寸（舒适布局） */
+  --zs-celan-kuandu: 200px;
+  --zs-celan-biaoshi-gaodu: 42px;
+  --zs-dinglan-gaodu: 40px;
+  --zs-biaoti-gaodu: 42px;
+  --zs-bianju-yemian: 20px;
+  --zs-jianju-kongjian: 10px;
+  --zs-jianju-qukuai: 16px;
+  --zs-gaodu-kongjian: 32px;
+  --zs-yuanjiao: 4px;
+  /* 动效 */
+  --zs-dongxiao-kuai: 120ms;
+  --zs-dongxiao-putong: 180ms;
+  /* 字号/字体（雅黑标准） */
+  --zs-ziti: "Microsoft YaHei UI", sans-serif;
+  --zs-zihao-texiao: 12px;
+  --zs-zihao-xiao: 14px;
+  --zs-zihao-putong: 16px;
+  --zs-zihao-da: 18px;
+  --zs-zihao-teda: 20px;
+  /* 标签页背景（菱形网格） */
+  --zs-biaoqianye-beijing-image: repeating-linear-gradient(
+    45deg,
+    rgba(200, 162, 76, 0.05) 0 1px,
+    transparent 1px 10px
+  );
+  /* 旧变量别名（外壳/标题栏/标签用站神色） */
+  --bg: var(--zs-beijing-yemian);
+  --text-primary: var(--zs-wenzi-zhuyao);
+  --text-muted: var(--zs-wenzi-ruohua);
+  --panel-bg: var(--zs-beijing-kongjian);
+  --border: var(--zs-bianjie-putong);
+  --gold-bright: var(--zs-tubiao-jin);
+  --font-family: var(--zs-ziti);
+  --base-font-size: var(--zs-zihao-putong);
+  --page-padding: var(--zs-bianju-yemian);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--zs-beijing-yemian);
+  color: var(--zs-wenzi-zhuyao);
+  font-family: var(--zs-ziti);
+}
+
+* {
+  -webkit-user-select: none;
+  user-select: none;
+}
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}

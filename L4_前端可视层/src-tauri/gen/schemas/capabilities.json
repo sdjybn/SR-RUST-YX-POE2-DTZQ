@@ -1,0 +1,1 @@
+{"main":{"identifier":"main","description":"POE1自动喝药主窗口权限（自绘标题栏）","local":true,"windows":["main"],"permissions":["core:default","core:window:allow-start-dragging","core:window:allow-set-always-on-top","core:window:allow-minimize","core:window:allow-toggle-maximize","core:window:allow-close","core:webview:deny-internal-toggle-devtools"]}}

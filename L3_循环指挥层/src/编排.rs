@@ -1,5 +1,6 @@
 #![allow(non_snake_case)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -15,6 +16,9 @@ pub const 默认缩放: f64 = 20.0;
 pub const 缩放最小: f64 = 4.0;
 pub const 缩放最大: f64 = 80.0;
 pub const 偏移步长: i32 = 4;
+pub const 默认窗口类名: &str = "POE2_MAP_OVERLAY_DTZQ";
+const 读间隔毫秒: u64 = 250;
+const 重绘间隔毫秒: u64 = 70;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum 视图模式 {
@@ -74,14 +78,26 @@ impl 共享状态 {
     }
 }
 
+/// 给界面看的只读快照
+#[derive(Clone)]
+pub struct 覆盖快照 {
+    pub 运行中: bool,
+    pub 已连接: bool,
+    pub 说明: String,
+    pub 格宽: i64,
+    pub 格高: i64,
+    pub 玩家格: Option<(i64, i64)>,
+    pub 静态号: u64,
+}
+
 pub fn 取锁<T>(锁: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     锁.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn 一把读取(
-    上次静态号: u64, 上次图像: Option<Arc<掩码图>>
+    进程号: u32, 上次静态号: u64, 上次图像: Option<Arc<掩码图>>
 ) -> Result<共享状态, String> {
-    let 游戏 = l1_tools::查找游戏进程()?;
+    let 游戏 = l1_tools::连接进程(进程号)?;
     let 句柄 = 游戏.句柄();
 
     let 地形 = l1_tools::读地形(句柄)?;
@@ -119,13 +135,13 @@ pub fn 一把读取(
     })
 }
 
-pub fn 启动读取线程(共享: Arc<Mutex<共享状态>>) {
-    thread::spawn(move || loop {
+fn 读取线程(共享: Arc<Mutex<共享状态>>, 进程号: u32, 停止: Arc<AtomicBool>) {
+    while !停止.load(Ordering::Relaxed) {
         let (上次号, 上次图) = {
             let 锁 = 取锁(&共享);
             (锁.静态号, 锁.图像.clone())
         };
-        match 一把读取(上次号, 上次图) {
+        match 一把读取(进程号, 上次号, 上次图) {
             Ok(新) => {
                 let mut 锁 = 取锁(&共享);
                 *锁 = 新;
@@ -136,8 +152,8 @@ pub fn 启动读取线程(共享: Arc<Mutex<共享状态>>) {
                 锁.说明 = e;
             }
         }
-        thread::sleep(Duration::from_millis(250));
-    });
+        thread::sleep(Duration::from_millis(读间隔毫秒));
+    }
 }
 
 fn 说明文字(状态: &共享状态, 参数: &视图参数) -> String {
@@ -161,7 +177,7 @@ fn 说明文字(状态: &共享状态, 参数: &视图参数) -> String {
     )
 }
 
-pub fn 绘制(
+fn 绘制(
     设备上下文: isize, 窗宽: i32, 窗高: i32, 状态: &共享状态, 参数: &视图参数
 ) {
     if let Some(图像) = &状态.图像 {
@@ -197,6 +213,98 @@ pub fn 绘制(
     写标签(设备上下文, 24, 56, &说明文字(状态, 参数), 18, 0x00FFFFFF, 0x0020_1414);
 }
 
+/// 可启停的覆盖层服务：界面按「启动」建一份，按「停止」销毁
+pub struct 覆盖服务 {
+    共享: Arc<Mutex<共享状态>>,
+    参数: Arc<Mutex<视图参数>>,
+    管理器: Arc<l1_tools::覆盖窗口管理器>,
+    停止: Arc<AtomicBool>,
+    绘制线程: Option<thread::JoinHandle<()>>,
+    读取线程: Option<thread::JoinHandle<()>>,
+}
+
+impl 覆盖服务 {
+    pub fn 启动(进程号: u32, 窗口句柄: isize, 窗口类名: &str) -> Result<Self, String> {
+        let 共享 = Arc::new(Mutex::new(共享状态::新建()));
+        let 参数 = Arc::new(Mutex::new(默认视图参数()));
+        let 停止 = Arc::new(AtomicBool::new(false));
+
+        let 绘制共享 = 共享.clone();
+        let 绘制参数 = 参数.clone();
+        let 回调: l1_tools::绘制回调 = Arc::new(move |上下文| {
+            let 参 = *取锁(&绘制参数);
+            let 状态 = 取锁(&绘制共享);
+            绘制(上下文.设备上下文, 上下文.宽, 上下文.高, &状态, &参);
+        });
+
+        let 管理器 = Arc::new(建覆盖层(&覆盖配置::新建(窗口类名), 回调)?);
+        挂到窗口(&管理器, 窗口句柄);
+
+        let 读停止 = 停止.clone();
+        let 读共享 = 共享.clone();
+        let 读取线程 = thread::spawn(move || 读取线程(读共享, 进程号, 读停止));
+
+        let 绘制停止 = 停止.clone();
+        let 绘制管理器 = 管理器.clone();
+        let 绘制线参数 = 参数.clone();
+        let 绘制线程 = thread::spawn(move || {
+            let mut 沿 = 热键::键沿::新建();
+            while !绘制停止.load(Ordering::Relaxed) {
+                {
+                    let mut 参 = 取锁(&绘制线参数);
+                    热键::处理(&mut 沿, &mut 参);
+                }
+                thread::sleep(Duration::from_millis(重绘间隔毫秒));
+                绘制管理器.重绘();
+            }
+        });
+
+        Ok(Self {
+            共享,
+            参数,
+            管理器,
+            停止,
+            绘制线程: Some(绘制线程),
+            读取线程: Some(读取线程),
+        })
+    }
+
+    pub fn 快照(&self) -> 覆盖快照 {
+        let 状态 = 取锁(&self.共享);
+        覆盖快照 {
+            运行中: !self.停止.load(Ordering::Relaxed),
+            已连接: 状态.已连接,
+            说明: 状态.说明.clone(),
+            格宽: 状态.格宽,
+            格高: 状态.格高,
+            玩家格: 状态.玩家格,
+            静态号: 状态.静态号,
+        }
+    }
+
+    pub fn 缩放(&self) -> f64 {
+        取锁(&self.参数).缩放
+    }
+
+    pub fn 停止(&mut self) {
+        self.停止.store(true, Ordering::Relaxed);
+        self.管理器.停止();
+        if let Some(句柄) = self.绘制线程.take() {
+            let _ = 句柄.join();
+        }
+        if let Some(句柄) = self.读取线程.take() {
+            let _ = 句柄.join();
+        }
+    }
+}
+
+impl Drop for 覆盖服务 {
+    fn drop(&mut self) {
+        self.停止();
+    }
+}
+
+/// 命令行入口（开发自测用）：绑第一个客户端 + 它的窗口，直接跑
 pub fn 运行(窗口类名: &str) -> Result<(), String> {
     let 游戏 = l1_tools::查找游戏进程()?;
     println!("游戏进程 pid={}", 游戏.进程ID());
@@ -205,40 +313,9 @@ pub fn 运行(窗口类名: &str) -> Result<(), String> {
     println!("游戏窗口句柄={窗口句柄:#x}");
     println!("热键: PageUp/PageDown 缩放 | 方向键 锚点微调 | Home 复位 | F8 切换整图/跟随");
 
-    let 共享 = Arc::new(Mutex::new(共享状态::新建()));
-    let 参数 = Arc::new(Mutex::new(默认视图参数()));
-    启动读取线程(共享.clone());
-
-    let 绘制共享 = 共享.clone();
-    let 绘制参数 = 参数.clone();
-    let 回调: l1_tools::绘制回调 = Arc::new(move |上下文| {
-        let 参 = *取锁(&绘制参数);
-        let 状态 = 取锁(&绘制共享);
-        绘制(
-            上下文.设备上下文,
-            上下文.宽,
-            上下文.高,
-            &状态,
-            &参,
-        );
-    });
-
-    let 管理器 = 建覆盖层(&覆盖配置::新建(窗口类名), 回调)?;
-    挂到窗口(&管理器, 窗口句柄);
+    let _服务 = 覆盖服务::启动(游戏.进程ID(), 窗口句柄, 窗口类名)?;
     println!("覆盖层已启动（Ctrl+C 退出）");
-
-    主循环(&管理器, &参数);
-    Ok(())
-}
-
-pub fn 主循环(管理器: &l1_tools::覆盖窗口管理器, 参数: &Arc<Mutex<视图参数>>) {
-    let mut 沿 = 热键::键沿::新建();
     loop {
-        {
-            let mut 参 = 取锁(参数);
-            热键::处理(&mut 沿, &mut 参);
-        }
-        thread::sleep(Duration::from_millis(70));
-        管理器.重绘();
+        thread::sleep(Duration::from_secs(1));
     }
 }
