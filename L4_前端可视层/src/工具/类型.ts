@@ -31,6 +31,8 @@ export interface 颜色组 {
   稀有: string;
   传奇: string;
   尸体: string;
+  宝箱: string;
+  其他实体: string;
 }
 
 export const 默认颜色: 颜色组 = {
@@ -41,6 +43,32 @@ export const 默认颜色: 颜色组 = {
   稀有: "#ff8c1a",
   传奇: "#ffaa00",
   尸体: "#606060",
+  宝箱: "#ffff40",
+  其他实体: "#ff33cc",
+};
+
+export interface 透明度组 {
+  道路: number;
+  墙体: number;
+  玩家: number;
+  怪物: number;
+  稀有: number;
+  传奇: number;
+  尸体: number;
+  宝箱: number;
+  其他实体: number;
+}
+
+export const 默认透明度: 透明度组 = {
+  道路: 120,
+  墙体: 200,
+  玩家: 255,
+  怪物: 200,
+  稀有: 230,
+  传奇: 255,
+  尸体: 140,
+  宝箱: 200,
+  其他实体: 180,
 };
 export interface 图层组 {
   道路: boolean;

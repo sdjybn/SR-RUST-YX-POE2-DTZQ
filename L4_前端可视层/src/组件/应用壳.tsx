@@ -3,19 +3,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { 自绘标题栏 } from "./自绘标题栏";
 import { 选择目标窗口 } from "./选择目标窗口";
-import type { 覆盖状态, 颜色组, 图层组 } from "../工具/类型";
-import { 默认颜色, 默认图层 } from "../工具/类型";
+import type { 覆盖状态, 颜色组, 图层组, 透明度组 } from "../工具/类型";
+import { 默认颜色, 默认图层, 默认透明度 } from "../工具/类型";
 
-const 图层清单: [keyof 图层组, string][] = [
-  ["道路", "道路"],
-  ["墙体", "墙体"],
-  ["玩家", "玩家"],
-  ["怪物", "普通怪物"],
-  ["稀有", "稀有怪物"],
-  ["传奇", "传奇怪物"],
-  ["尸体", "怪物尸体"],
-  ["宝箱", "宝箱（走过去即隐藏）"],
-  ["其他实体", "事件 / 门 / 传送点 / NPC"],
+type 行键 = keyof 图层组;
+
+const 图层清单: { 键: 行键; 名: string }[] = [
+  { 键: "道路", 名: "道路" },
+  { 键: "墙体", 名: "墙体" },
+  { 键: "玩家", 名: "玩家" },
+  { 键: "怪物", 名: "普通怪物" },
+  { 键: "稀有", 名: "稀有怪物" },
+  { 键: "传奇", 名: "传奇怪物" },
+  { 键: "尸体", 名: "怪物尸体" },
+  { 键: "宝箱", 名: "宝箱" },
+  { 键: "其他实体", 名: "事件 / 门 / 传送点 / NPC" },
 ];
 
 export function 应用壳() {
@@ -25,6 +27,7 @@ export function 应用壳() {
   const [忙, set忙] = useState(false);
   const [颜色, set颜色] = useState<颜色组>(默认颜色);
   const [图层, set图层] = useState<图层组>(默认图层);
+  const [透明度, set透明度] = useState<透明度组>(默认透明度);
   const [百分比, set百分比] = useState(100);
 
   const 拉一次 = useCallback(async () => {
@@ -67,15 +70,6 @@ export function 应用壳() {
     }
   };
 
-  const 调透明度 = async (值: number) => {
-    set状态((旧) => (旧 ? { ...旧, 透明度: 值 } : 旧));
-    try {
-      await invoke("设置透明度", { alpha: 值 });
-    } catch (错误) {
-      toast.error(String(错误));
-    }
-  };
-
   const 调百分比 = async (值: number) => {
     set百分比(值);
     try {
@@ -85,7 +79,7 @@ export function 应用壳() {
     }
   };
 
-  const 切图层 = async (键: keyof 图层组) => {
+  const 切图层 = async (键: 行键) => {
     const 新 = { ...图层, [键]: !图层[键] };
     set图层(新);
     try {
@@ -95,11 +89,22 @@ export function 应用壳() {
     }
   };
 
-  const 改颜色 = async (键: keyof 颜色组, 值: string) => {
+  const 改颜色 = async (键: 行键, 值: string) => {
     const 新 = { ...颜色, [键]: 值 };
     set颜色(新);
     try {
       await invoke("设置配色", { 颜色: 新 });
+    } catch (错误) {
+      toast.error(String(错误));
+    }
+  };
+
+  const 改透明度 = async (键: 行键, 值: number) => {
+    const 夹 = Math.max(0, Math.min(255, Math.round(值)));
+    const 新 = { ...透明度, [键]: 夹 };
+    set透明度(新);
+    try {
+      await invoke("设置透明度表", { 表: 新 });
     } catch (错误) {
       toast.error(String(错误));
     }
@@ -110,57 +115,59 @@ export function 应用壳() {
 
   return (
     <div className="app-shell">
-      <自绘标题栏
-        title="POE2地图增强"
-        置顶={置顶}
-        on置顶={set置顶}
-        状态={状态}
-        on选择目标={() => set选择中(true)}
-      />
+      <自绘标题栏 title="POE2地图增强" 置顶={置顶} on置顶={set置顶} />
       <选择目标窗口 打开={选择中} on关闭={() => set选择中(false)} />
 
       <div className="shell-content">
-        <section className="panel">
-          <div className="panel-head">
-            <span className="panel-title">目标程序</span>
-            <span className={"status-pill" + (状态?.已连接 ? " is-ok" : " is-idle")}>
-              {状态?.已连接 ? "已连接" : 状态?.运行中 ? "连接中" : "未启动"}
-            </span>
-          </div>
-          <div className="target-row">
-            <div className="target-info">
-              <div className={"target-title" + (已绑定 ? "" : " is-empty")}>
-                {状态?.目标标题 || "尚未选择"}
-              </div>
-              <div className="target-meta">
-                {已绑定
-                  ? "pid " + 状态?.目标进程号 + (状态?.目标有效 ? "" : " · 窗口已关闭")
-                  : "先选游戏窗口再启动"}
-              </div>
-            </div>
-            <button type="button" className="btn btn-ghost" onClick={() => set选择中(true)}>
-              选择
-            </button>
-          </div>
+        <div className="console-row">
           <button
             type="button"
-            className={"launch" + (运行中 ? " is-stop" : "")}
+            className={"console-tile" + (已绑定 ? " is-bound" : "")}
+            onClick={() => set选择中(true)}
+          >
+            <span className="tile-icon">◎</span>
+            <span className="tile-label">选择程序</span>
+            <span className="tile-sub">{状态?.目标标题 || "未选择"}</span>
+          </button>
+          <button
+            type="button"
+            className={"console-tile" + (运行中 ? " is-running" : "")}
             disabled={忙 || (!已绑定 && !运行中)}
             onClick={() => void (运行中 ? 停止() : 启动())}
           >
-            {运行中 ? "停止覆盖层" : "启动覆盖层"}
+            <span className="tile-icon">{运行中 ? "■" : "▶"}</span>
+            <span className="tile-label">{运行中 ? "停止覆盖" : "启动覆盖"}</span>
+            <span className="tile-sub">
+              {状态?.已连接 ? "已连接" : 运行中 ? "连接中" : "未启动"}
+            </span>
           </button>
-        </section>
+        </div>
 
         <section className="panel">
           <div className="panel-head">
             <span className="panel-title">显示内容</span>
-            <span className="panel-hint">勾选即时生效</span>
+            <span className="panel-hint">颜色 · 开关 · 透明度</span>
           </div>
           <ul className="layer-list">
-            {图层清单.map(([键, 名]) => (
-              <li key={键} className="layer-row">
+            {图层清单.map(({ 键, 名 }) => (
+              <li key={键} className={"layer-row" + (图层[键] ? "" : " is-off")}>
+                <input
+                  type="color"
+                  className="layer-color"
+                  value={颜色[键]}
+                  onChange={(事件) => void 改颜色(键, 事件.target.value)}
+                  title="颜色"
+                />
                 <span className="layer-name">{名}</span>
+                <input
+                  type="number"
+                  className="layer-alpha"
+                  min={0}
+                  max={255}
+                  value={透明度[键]}
+                  onChange={(事件) => void 改透明度(键, Number(事件.target.value))}
+                  title="透明度 0-255"
+                />
                 <button
                   type="button"
                   className={"switch" + (图层[键] ? " is-on" : "")}
@@ -188,64 +195,18 @@ export function 应用壳() {
             value={百分比}
             onChange={(事件) => void 调百分比(Number(事件.target.value))}
           />
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <span className="panel-title">透明度</span>
-            <span className="panel-hint">{状态?.透明度 ?? 190} / 255</span>
+          <div className="kv-line">
+            <span>玩家格</span>
+            <span className="is-muted">
+              {状态?.玩家格 ? "(" + 状态.玩家格[0] + ", " + 状态.玩家格[1] + ")" : "—"}
+            </span>
+            <span>地形</span>
+            <span className="is-muted">
+              {状态 && 状态.格宽 ? 状态.格宽 + "×" + 状态.格高 : "—"}
+            </span>
           </div>
-          <input
-            type="range"
-            className="opacity-range"
-            min={30}
-            max={255}
-            step={5}
-            value={状态?.透明度 ?? 190}
-            onChange={(事件) => void 调透明度(Number(事件.target.value))}
-          />
-        </section>
-
-        <section className="panel">
-          <div className="panel-head">
-            <span className="panel-title">配色</span>
-            <span className="panel-hint">改完立即生效</span>
-          </div>
-          <div className="color-grid">
-            {(
-              [
-                ["道路", "道路"],
-                ["墙体", "墙体"],
-                ["玩家", "玩家"],
-                ["怪物", "怪物"],
-                ["稀有", "稀有"],
-                ["传奇", "传奇"],
-                ["尸体", "尸体"],
-              ] as [keyof 颜色组, string][]
-            ).map(([键, 名]) => (
-              <label className="color-item" key={键}>
-                <input
-                  type="color"
-                  value={颜色[键]}
-                  onChange={(事件) => void 改颜色(键, 事件.target.value)}
-                />
-                <span>{名}</span>
-              </label>
-            ))}
-          </div>
-        </section>
-
-        <section className="panel">
-          <dl className="kv">
-            <dt>地形</dt>
-            <dd>{状态 && 状态.格宽 ? 状态.格宽 + " × " + 状态.格高 + " 格" : "—"}</dd>
-            <dt>玩家格</dt>
-            <dd>{状态?.玩家格 ? "(" + 状态.玩家格[0] + ", " + 状态.玩家格[1] + ")" : "—"}</dd>
-            <dt>说明</dt>
-            <dd className="is-muted">{状态?.说明 || "—"}</dd>
-          </dl>
           <div className="hotkey-hint">
-            热键：PageUp / PageDown 缩放 · 方向键微调 · Home 复位 · Ctrl+Tab 整图对照
+            PageUp / PageDown 缩放 · 方向键微调 · Home 复位 · Ctrl+Tab 整图
           </div>
         </section>
       </div>

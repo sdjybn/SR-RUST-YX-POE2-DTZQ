@@ -90,8 +90,49 @@ pub fn 启动覆盖层(状态: State<应用状态>, 窗口: tauri::WebviewWindow
     if let Ok(百分比) = 状态.百分比.lock() {
         服务.设置百分比(*百分比);
     }
+    if let Ok(表) = 状态.透明度表.lock() {
+        服务.设置透明度表(*表);
+    }
     if let Ok(mut 槽) = 状态.服务.lock() {
         *槽 = Some(服务);
+    }
+    Ok(())
+}
+
+/// 界面传上来的每层透明度
+#[derive(serde::Deserialize, Clone)]
+pub struct 透明度组 {
+    pub 道路: u8,
+    pub 墙体: u8,
+    pub 玩家: u8,
+    pub 怪物: u8,
+    pub 稀有: u8,
+    pub 传奇: u8,
+    pub 尸体: u8,
+    pub 宝箱: u8,
+    pub 其他实体: u8,
+}
+
+#[tauri::command]
+pub fn 设置透明度表(状态: State<应用状态>, 表: 透明度组) -> Result<(), String> {
+    let 新 = l3_command::图层透明度 {
+        道路: 表.道路,
+        墙体: 表.墙体,
+        玩家: 表.玩家,
+        怪物: 表.怪物,
+        稀有: 表.稀有,
+        传奇: 表.传奇,
+        尸体: 表.尸体,
+        宝箱: 表.宝箱,
+        其他实体: 表.其他实体,
+    };
+    if let Ok(mut 存) = 状态.透明度表.lock() {
+        *存 = 新;
+    }
+    if let Ok(服务) = 状态.服务.lock() {
+        if let Some(服务) = 服务.as_ref() {
+            服务.设置透明度表(新);
+        }
     }
     Ok(())
 }
@@ -158,6 +199,8 @@ pub struct 颜色组 {
     pub 稀有: String,
     pub 传奇: String,
     pub 尸体: String,
+    pub 宝箱: String,
+    pub 其他实体: String,
 }
 
 #[tauri::command]
@@ -171,6 +214,8 @@ pub fn 设置配色(状态: State<应用状态>, 颜色: 颜色组) -> Result<()
         稀有: l3_command::配色::从十六进制(&颜色.稀有, 默认.稀有),
         传奇: l3_command::配色::从十六进制(&颜色.传奇, 默认.传奇),
         尸体: l3_command::配色::从十六进制(&颜色.尸体, 默认.尸体),
+        宝箱: l3_command::配色::从十六进制(&颜色.宝箱, 默认.宝箱),
+        其他实体: l3_command::配色::从十六进制(&颜色.其他实体, 默认.其他实体),
     };
     if let Ok(mut 存) = 状态.配色.lock() {
         *存 = 新配色;
@@ -277,6 +322,7 @@ pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 
         设置缩放,
         设置百分比,
         设置图层,
+        设置透明度表,
         读取覆盖状态
     ]
 }

@@ -17,14 +17,24 @@ pub const 抠底品红: u32 = 0x00FF_00FF;
 pub struct 覆盖配置 {
     pub 窗口类名: String,
     pub 窗口Alpha: u8,
+    /// 设了就切到逐像素 alpha 通道（每层各自透明度靠它）
+    pub 逐像素: Option<逐像素映射>,
 }
+
+pub type 逐像素映射 = Arc<dyn Fn(&mut [u32], i32, i32) + Send + Sync>;
 
 impl 覆盖配置 {
     pub fn 新建(窗口类名: &str) -> Self {
         Self {
             窗口类名: 窗口类名.to_string(),
             窗口Alpha: 190,
+            逐像素: None,
         }
+    }
+
+    pub fn 设置逐像素(mut self, 映射: 逐像素映射) -> Self {
+        self.逐像素 = Some(映射);
+        self
     }
 
     pub fn 设置Alpha(mut self, alpha: u8) -> Self {
@@ -34,11 +44,14 @@ impl 覆盖配置 {
 }
 
 pub fn 建覆盖层(配置: &覆盖配置, 绘制: 绘制回调) -> Result<覆盖窗口管理器, String> {
-    let 窗口配置 = 覆盖窗口配置::新建(&配置.窗口类名)
+    let mut 窗口配置 = 覆盖窗口配置::新建(&配置.窗口类名)
         .设置透明(透明模式::半透明(配置.窗口Alpha))
         // 绘制回调每帧铺满整窗，所以关掉系统擦除，消掉「先擦后画」那一帧闪烁
         .设置擦除背景(false)
         .设置绘制(绘制);
+    if let Some(映射) = 配置.逐像素.clone() {
+        窗口配置 = 窗口配置.设置逐像素(映射);
+    }
     覆盖窗口管理器::新建(窗口配置)
 }
 
