@@ -208,6 +208,8 @@ pub enum 实体类 {
 pub struct 地图标记 {
     pub 格: (i64, i64),
     pub 类: 实体类,
+    /// 怪物：生命 > 0 视为活着；非怪物恒为 true
+    pub 存活: bool,
 }
 
 fn 是事件类(分类: &str, 元数据: &str) -> bool {
@@ -256,11 +258,21 @@ pub fn 读地图标记(句柄: isize, 地形: &poe_current::游戏世界::地形
         Ok(v) => v,
         Err(_) => return Vec::new(),
     };
+    let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
     let mut 出 = Vec::new();
     for 实体 in 实体们 {
         let Some((wx, wy, _)) = 实体.世界 else { continue };
         let Some(类) = 归类(实体.分类, &实体.元数据) else { continue };
-        出.push(地图标记 { 格: 地形.格位(wx, wy), 类 });
+        // 怪物要看生命：死了的尸体会留在实体表里，不能和活的一个颜色
+        let 存活 = if matches!(类, 实体类::怪物 | 实体类::稀有 | 实体类::Boss) {
+            match poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址) {
+                Some(生命) => 生命.生命当前 > 0,
+                None => true,
+            }
+        } else {
+            true
+        };
+        出.push(地图标记 { 格: 地形.格位(wx, wy), 类, 存活 });
     }
     出
 }

@@ -17,6 +17,7 @@ pub struct 覆盖状态 {
     pub 目标标题: String,
     pub 目标进程号: u32,
     pub 目标有效: bool,
+    pub 透明度: u8,
 }
 
 /// 给界面的窗口条目（L1 不引 serde，这里做一次转换）
@@ -72,8 +73,23 @@ pub fn 启动覆盖层(状态: State<应用状态>) -> Result<(), String> {
         return Err("目标窗口已关闭，请重新选择".to_string());
     }
     let 服务 = l3_command::覆盖服务::启动(目标.pid, 目标.hwnd, l3_command::默认窗口类名)?;
+    服务.设置透明度(状态.透明度.load(std::sync::atomic::Ordering::Relaxed));
     if let Ok(mut 槽) = 状态.服务.lock() {
         *槽 = Some(服务);
+    }
+    Ok(())
+}
+
+/// 调覆盖层整体透明度（0~255）。窗口在跑就立刻生效，没跑就记下来，下次启动用
+#[tauri::command]
+pub fn 设置透明度(状态: State<应用状态>, 透明度: u8) -> Result<(), String> {
+    状态
+        .透明度
+        .store(透明度, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(服务) = 状态.服务.lock() {
+        if let Some(服务) = 服务.as_ref() {
+            服务.设置透明度(透明度);
+        }
     }
     Ok(())
 }
@@ -107,6 +123,7 @@ pub fn 读取覆盖状态(状态: State<应用状态>) -> 覆盖状态 {
             目标标题: 目标.as_ref().map(|t| t.标题.clone()).unwrap_or_default(),
             目标进程号: 目标.as_ref().map(|t| t.pid).unwrap_or(0),
             目标有效,
+            透明度: 状态.透明度.load(std::sync::atomic::Ordering::Relaxed),
         },
         None => 覆盖状态 {
             运行中: false,
@@ -118,6 +135,7 @@ pub fn 读取覆盖状态(状态: State<应用状态>) -> 覆盖状态 {
             目标标题: 目标.as_ref().map(|t| t.标题.clone()).unwrap_or_default(),
             目标进程号: target_pid(&目标),
             目标有效,
+            透明度: 状态.透明度.load(std::sync::atomic::Ordering::Relaxed),
         },
     }
 }
@@ -133,6 +151,7 @@ pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 
         设置目标窗口,
         启动覆盖层,
         停止覆盖层,
+        设置透明度,
         读取覆盖状态
     ]
 }

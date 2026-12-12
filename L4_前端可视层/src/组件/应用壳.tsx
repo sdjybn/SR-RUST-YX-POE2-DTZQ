@@ -51,6 +51,15 @@ export function 应用壳() {
     }
   };
 
+  const 调透明度 = async (值: number) => {
+    set状态((旧) => (旧 ? { ...旧, 透明度: 值 } : 旧));
+    try {
+      await invoke("设置透明度", { 透明度: 值 });
+    } catch (错误) {
+      toast.error(String(错误));
+    }
+  };
+
   const 已绑定 = Boolean(状态?.目标进程号);
   const 运行中 = Boolean(状态?.运行中);
   const 地形 = 状态 && 状态.格宽 ? 状态.格宽 + " × " + 状态.格高 + " 格" : "—";
@@ -113,6 +122,22 @@ export function 应用壳() {
             <dt>说明</dt>
             <dd className="is-muted">{状态?.说明 || "—"}</dd>
           </dl>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <span className="panel-title">覆盖层透明度</span>
+            <span className="panel-hint">{状态?.透明度 ?? 190} / 255</span>
+          </div>
+          <input
+            type="range"
+            className="opacity-range"
+            min={30}
+            max={255}
+            step={5}
+            value={状态?.透明度 ?? 190}
+            onChange={(事件) => void 调透明度(Number(事件.target.value))}
+          />
         </section>
 
         <div className="hotkey-hint">

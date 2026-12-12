@@ -537,3 +537,8 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   color: var(--zs-wenzi-ruohua);
   text-align: center;
 }
+.opacity-range {
+  width: 100%;
+  accent-color: var(--zs-jiaodian);
+  background: transparent;
+}
