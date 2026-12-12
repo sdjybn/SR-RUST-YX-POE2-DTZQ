@@ -18,7 +18,11 @@ fn main() {
 
     let 行们 = l1_tools::读实体行(句柄, &地形, true);
     let 标记 = l1_tools::读地图标记(句柄, &地形, 玩家世界);
-    println!("含睡眠全表（有坐标）: {} 个；实际标记: {} 个", 行们.len(), 标记.len());
+    println!(
+        "含睡眠全表（有坐标）: {} 个；实际标记: {} 个",
+        行们.len(),
+        标记.len()
+    );
 
     let mut 表计: HashMap<String, usize> = HashMap::new();
     for e in &行们 {
@@ -38,7 +42,11 @@ fn main() {
         let a = *表计.get(&类).unwrap_or(&0) as isize;
         let b = *标记计.get(&类).unwrap_or(&0) as isize;
         总差 += a - b;
-        let 文 = if a != b { format!("少 {}", a - b) } else { "一致".to_string() };
+        let 文 = if a != b {
+            format!("少 {}", a - b)
+        } else {
+            "一致".to_string()
+        };
         println!("{类:<10} {a:>8} {b:>8}  {文}");
     }
     println!("\n合计差（全表 - 标记）= {总差}（差额来自「同格同元数据去重」）");
@@ -53,10 +61,9 @@ fn main() {
         ) {
             continue;
         }
-        let 命中 = 标记.iter().any(|m| {
-            m.格 == e.格
-                && std::mem::discriminant(&m.类) == std::mem::discriminant(&类)
-        });
+        let 命中 = 标记
+            .iter()
+            .any(|m| m.格 == e.格 && std::mem::discriminant(&m.类) == std::mem::discriminant(&类));
         if !命中 {
             缺 += 1;
             let dx = (e.格.0 - 玩家格.0) as f64;

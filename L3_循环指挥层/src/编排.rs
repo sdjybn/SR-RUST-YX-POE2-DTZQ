@@ -677,6 +677,29 @@ fn 绘制(
     if 参数.图层.墙体 {
         l1_tools::画线段组(窗口设备上下文, &段, 1, 参数.配色.墙体);
     }
+    // 区域通道 → 玩家 的连线：一眼看出「出口在哪个方向、多远」。
+    // 连着「门」图层：关掉门就不再画线。颜色取门的配色，保证能被逐像素上色命中。
+    if 参数.图层.门 {
+        if let Some((gx, gy)) = 状态.玩家格 {
+            let (fx, fy) = 视图.像素(gx as f64 + 0.5, gy as f64 + 0.5);
+            let (px, py) = (fx.round() as i32, fy.round() as i32);
+            let mut 连线: Vec<[i32; 4]> = Vec::new();
+            for m in &状态.标记 {
+                if m.类 != l1_tools::实体类::门 {
+                    continue;
+                }
+                let (mx, my) = 视图.像素(m.格.0 as f64 + 0.5, m.格.1 as f64 + 0.5);
+                let (mx, my) = (mx.round() as i32, my.round() as i32);
+                连线.push([px, py, mx, my]);
+                // 端点也要进绘制框，否则逐像素上色不会处理到这一段
+                记录点框(绘制框, mx, my, 2);
+            }
+            if !连线.is_empty() {
+                l1_tools::画线段组(窗口设备上下文, &连线, 1, 参数.配色.门);
+            }
+        }
+    }
+
     let 放大 = (参数.每格像素() / 4.0).clamp(1.0, 3.0);
     if 参数.图层.玩家 {
         if let Some((gx, gy)) = 状态.玩家格 {
