@@ -39,6 +39,10 @@ export interface 颜色组 {
   传奇: string;
   尸体: string;
   宝箱: string;
+  事件: string;
+  门: string;
+  传送点: string;
+  NPC: string;
   其他实体: string;
 }
 
@@ -51,6 +55,10 @@ export const 默认颜色: 颜色组 = {
   传奇: "#ffaa00",
   尸体: "#606060",
   宝箱: "#ffff40",
+  事件: "#c060ff",
+  门: "#c08040",
+  传送点: "#40c0ff",
+  NPC: "#80ff80",
   其他实体: "#ff33cc",
 };
 
@@ -63,6 +71,10 @@ export interface 透明度组 {
   传奇: number;
   尸体: number;
   宝箱: number;
+  事件: number;
+  门: number;
+  传送点: number;
+  NPC: number;
   其他实体: number;
 }
 
@@ -75,6 +87,10 @@ export const 默认透明度: 透明度组 = {
   传奇: 255,
   尸体: 170,
   宝箱: 255,
+  事件: 255,
+  门: 255,
+  传送点: 255,
+  NPC: 255,
   其他实体: 235,
 };
 export interface 图层组 {
@@ -86,6 +102,10 @@ export interface 图层组 {
   传奇: boolean;
   尸体: boolean;
   宝箱: boolean;
+  事件: boolean;
+  门: boolean;
+  传送点: boolean;
+  NPC: boolean;
   其他实体: boolean;
 }
 
@@ -98,5 +118,9 @@ export const 默认图层: 图层组 = {
   传奇: true,
   尸体: true,
   宝箱: true,
+  事件: true,
+  门: true,
+  传送点: true,
+  NPC: true,
   其他实体: true,
 };

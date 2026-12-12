@@ -215,12 +215,14 @@ pub enum 实体类 {
     其他 = 8,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct 地图标记 {
     pub 格: (i64, i64),
     pub 类: 实体类,
     /// 怪物：生命 > 0 视为活着；非怪物恒为 true
     pub 存活: bool,
+    /// NPC 的显示名（取自元数据最后一段；本地化名字需要数据面补字段）
+    pub 名字: String,
 }
 
 fn 是事件类(分类: &str, 元数据: &str) -> bool {
@@ -345,7 +347,22 @@ pub fn 读地图标记(
                 存活 = 生命.生命当前 > 0;
             }
         }
-        出.push(地图标记 { 格, 类, 存活 });
+        // NPC 名字：元数据最后一段（如 Metadata/NPC/Town/CaptainFairgraves → CaptainFairgraves），
+        // 仅 NPC 取，避免给每个标记都分配字符串。
+        let 名字 = if 类 == 实体类::NPC {
+            实体
+                .元数据
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".ot")
+                .to_string()
+        } else {
+            String::new()
+        };
+        出.push(地图标记 {
+            格, 类, 存活, 名字
+        });
     }
     出
 }
