@@ -33,12 +33,9 @@ pub fn 建掩码(
     let mut 像素 = vec![抠底品红; (宽 as usize) * (高 as usize)];
     for py in 0..高 {
         for px in 0..宽 {
-            let u = px as f64 + 投影.左偏;
-            let v = 投影.下偏 - py as f64;
-            let s = v / 投影.正弦;
-            let d = u / 投影.余弦;
-            let x = ((s + d) / 2.0).round() as i64;
-            let y = ((s - d) / 2.0).round() as i64;
+            let (gx, gy) = 投影.格坐标(px, py);
+            let x = gx.round() as i64;
+            let y = gy.round() as i64;
             if x < 0 || y < 0 || x >= 格宽 || y >= 格高 {
                 continue;
             }
@@ -67,10 +64,24 @@ pub struct 整图变换 {
 
 impl 整图变换 {
     pub fn 像素(&self, x: i64, y: i64) -> (i32, i32) {
+        let 倍 = crate::等距投影::每格像素 as f64;
         let yf = self.翻y - y;
         let u = (x + yf) as f64 * self.余弦;
         let v = (yf - x) as f64 * self.余弦;
-        ((u - self.左偏).round() as i32, (v - self.上偏).round() as i32)
+        (
+            ((u - self.左偏) * 倍).round() as i32,
+            ((v - self.上偏) * 倍).round() as i32,
+        )
+    }
+
+    /// 反查：像素 → 格坐标（小数）
+    pub fn 格坐标(&self, px: i32, py: i32) -> (f64, f64) {
+        let 倍 = crate::等距投影::每格像素 as f64;
+        let u = (px as f64 / 倍 + self.左偏) / self.余弦;
+        let v = (py as f64 / 倍 + self.上偏) / self.余弦;
+        let yf = (u + v) / 2.0;
+        let x = (u - v) / 2.0;
+        (x, self.翻y as f64 - yf)
     }
 }
 
@@ -117,23 +128,22 @@ pub fn 建整图(
             最大v = 最大v.max(v);
         }
     }
+    // 左偏/上偏 存「未缩放」的单位，像素() 里再乘倍率
+    let 倍 = crate::等距投影::每格像素 as f64;
     let 投影 = 整图变换 {
         余弦: 反余弦,
-        左偏: 最小u as f64,
-        上偏: 最小v as f64,
+        左偏: 最小u as f64 / 倍,
+        上偏: 最小v as f64 / 倍,
         翻y: 最大y,
     };
-    let 宽 = (最大u - 最小u + 3).max(1);
-    let 高 = (最大v - 最小v + 3).max(1);
+    let 宽 = (最大u - 最小u + 3 * crate::等距投影::每格像素).max(1);
+    let 高 = (最大v - 最小v + 3 * crate::等距投影::每格像素).max(1);
     let mut 像素 = vec![抠底品红; (宽 as usize) * (高 as usize)];
     for py in 0..高 {
         for px in 0..宽 {
-            let u = (px as f64 + 投影.左偏) / 反余弦;
-            let v = (py as f64 + 投影.上偏) / 反余弦;
-            let yf = (u + v) / 2.0;
-            let xf = (u - v) / 2.0;
+            let (xf, yf) = 投影.格坐标(px, py);
             let x = xf.round() as i64;
-            let y = 投影.翻y - yf.round() as i64;
+            let y = yf.round() as i64;
             if x < 最小x || x > 最大x || y < 最小y || y > 最大y {
                 continue;
             }
