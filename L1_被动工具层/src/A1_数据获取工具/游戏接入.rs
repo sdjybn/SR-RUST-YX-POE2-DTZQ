@@ -510,6 +510,19 @@ pub fn 读实体自报数(句柄: isize) -> Option<(u32, u32)> {
     Some((醒着, 睡眠))
 }
 
+/// 全量实体（含**没有世界坐标**的）：只给诊断用。
+/// 读实体行 会丢掉没有坐标的实体，而「读不到坐标的通道」恰恰可能藏在那里。
+pub fn 读实体全量(句柄: isize, 含睡眠: bool) -> Vec<(String, String, bool)> {
+    let 实体们 = match poe_current::游戏世界::读实体表(句柄, 含睡眠) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    实体们
+        .into_iter()
+        .map(|e| (e.分类.to_string(), e.元数据, e.世界.is_some()))
+        .collect()
+}
+
 /// 普查用的一行实体（分类 / 是否带 MinimapIcon / 格坐标）。
 ///
 /// 只给诊断与自检用；产品逻辑走 读地图标记。
