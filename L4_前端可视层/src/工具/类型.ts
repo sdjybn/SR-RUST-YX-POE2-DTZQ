@@ -24,17 +24,21 @@ export interface 覆盖状态 {
   透明度: number;
 }
 export interface 颜色组 {
-  内部: string;
-  边缘: string;
+  道路: string;
+  墙体: string;
   玩家: string;
   怪物: string;
+  稀有: string;
+  传奇: string;
   尸体: string;
 }
 
 export const 默认颜色: 颜色组 = {
-  内部: "#4a7a33",
-  边缘: "#99ff66",
-  玩家: "#ff2b22",
+  道路: "#b0b0b0",
+  墙体: "#404040",
+  玩家: "#66ff33",
   怪物: "#ff4040",
-  尸体: "#404040",
+  稀有: "#ff8c1a",
+  传奇: "#ffaa00",
+  尸体: "#606060",
 };

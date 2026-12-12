@@ -12,6 +12,7 @@ export function 应用壳() {
   const [状态, set状态] = useState<覆盖状态 | null>(null);
   const [忙, set忙] = useState(false);
   const [颜色, set颜色] = useState<颜色组>(默认颜色);
+  const [缩放, set缩放] = useState(4);
 
   const 拉一次 = useCallback(async () => {
     try {
@@ -57,6 +58,15 @@ export function 应用壳() {
     set状态((旧) => (旧 ? { ...旧, 透明度: 值 } : 旧));
     try {
       await invoke("设置透明度", { alpha: 值 });
+    } catch (错误) {
+      toast.error(String(错误));
+    }
+  };
+
+  const 调缩放 = async (值: number) => {
+    set缩放(值);
+    try {
+      await invoke("设置缩放", { level: 值 });
     } catch (错误) {
       toast.error(String(错误));
     }
@@ -138,6 +148,22 @@ export function 应用壳() {
 
         <section className="panel">
           <div className="panel-head">
+            <span className="panel-title">缩放</span>
+            <span className="panel-hint">{缩放.toFixed(0)} 像素/格</span>
+          </div>
+          <input
+            type="range"
+            className="opacity-range"
+            min={1}
+            max={40}
+            step={1}
+            value={缩放}
+            onChange={(事件) => void 调缩放(Number(事件.target.value))}
+          />
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
             <span className="panel-title">覆盖层透明度</span>
             <span className="panel-hint">{状态?.透明度 ?? 190} / 255</span>
           </div>
@@ -160,10 +186,12 @@ export function 应用壳() {
           <div className="color-grid">
             {(
               [
-                ["内部", "可走内部"],
-                ["边缘", "可走边缘"],
+                ["道路", "道路"],
+                ["墙体", "墙体"],
                 ["玩家", "玩家"],
                 ["怪物", "怪物"],
+                ["稀有", "稀有怪物"],
+                ["传奇", "传奇怪物"],
                 ["尸体", "怪物尸体"],
               ] as [keyof 颜色组, string][]
             ).map(([键, 名]) => (

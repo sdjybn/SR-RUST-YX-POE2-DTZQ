@@ -87,10 +87,12 @@ pub fn 启动覆盖层(状态: State<应用状态>) -> Result<(), String> {
 /// 界面传上来的配色（"#RRGGBB"）
 #[derive(serde::Deserialize, Clone)]
 pub struct 颜色组 {
-    pub 内部: String,
-    pub 边缘: String,
+    pub 道路: String,
+    pub 墙体: String,
     pub 玩家: String,
     pub 怪物: String,
+    pub 稀有: String,
+    pub 传奇: String,
     pub 尸体: String,
 }
 
@@ -98,10 +100,12 @@ pub struct 颜色组 {
 pub fn 设置配色(状态: State<应用状态>, 颜色: 颜色组) -> Result<(), String> {
     let 默认 = l3_command::配色::默认();
     let 新配色 = l3_command::配色 {
-        内部: l3_command::配色::从十六进制(&颜色.内部, 默认.内部),
-        边缘: l3_command::配色::从十六进制(&颜色.边缘, 默认.边缘),
+        道路: l3_command::配色::从十六进制(&颜色.道路, 默认.道路),
+        墙体: l3_command::配色::从十六进制(&颜色.墙体, 默认.墙体),
         玩家: l3_command::配色::从十六进制(&颜色.玩家, 默认.玩家),
         怪物: l3_command::配色::从十六进制(&颜色.怪物, 默认.怪物),
+        稀有: l3_command::配色::从十六进制(&颜色.稀有, 默认.稀有),
+        传奇: l3_command::配色::从十六进制(&颜色.传奇, 默认.传奇),
         尸体: l3_command::配色::从十六进制(&颜色.尸体, 默认.尸体),
     };
     if let Ok(mut 存) = 状态.配色.lock() {
@@ -112,6 +116,19 @@ pub fn 设置配色(状态: State<应用状态>, 颜色: 颜色组) -> Result<()
             服务.设置配色(新配色);
         }
     }
+    Ok(())
+}
+
+/// 调缩放（屏幕像素/格），跑着立即生效
+#[tauri::command]
+pub fn 设置缩放(状态: State<应用状态>, level: f64) -> Result<(), String> {
+    let 值 = level.clamp(1.0, 80.0);
+    if let Ok(服务) = 状态.服务.lock() {
+        if let Some(服务) = 服务.as_ref() {
+            服务.设置缩放(值);
+        }
+    }
+    记一行(format!("设置缩放 {值}"));
     Ok(())
 }
 
@@ -200,6 +217,7 @@ pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 
         停止覆盖层,
         设置透明度,
         设置配色,
+        设置缩放,
         读取覆盖状态
     ]
 }

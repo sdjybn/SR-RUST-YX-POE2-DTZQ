@@ -326,3 +326,68 @@ pub fn 双缓冲结束(设备上下文: isize, 宽: i32, 高: i32) {
         }
     });
 }
+/// 细十字（玩家用）：1 像素宽
+pub fn 画细标记(设备上下文: isize, cx: i32, cy: i32, 颜色: u32, 臂长: i32) {
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画刷 = CreateSolidBrush(COLORREF(颜色));
+        if 画刷.is_invalid() {
+            return;
+        }
+        let _ = FillRect(
+            设备上下文,
+            &RECT { left: cx - 臂长, top: cy, right: cx + 臂长 + 1, bottom: cy + 1 },
+            画刷,
+        );
+        let _ = FillRect(
+            设备上下文,
+            &RECT { left: cx, top: cy - 臂长, right: cx + 1, bottom: cy + 臂长 + 1 },
+            画刷,
+        );
+        let _ = DeleteObject(画刷.into());
+    }
+}
+
+/// 空心圆（传奇怪用）
+pub fn 画圆环(设备上下文: isize, cx: i32, cy: i32, 半径: i32, 线宽: i32, 颜色: u32) {
+    if 半径 <= 0 || 线宽 <= 0 {
+        return;
+    }
+    use windows::Win32::Graphics::Gdi::{
+        CreatePen, Ellipse, GetStockObject, NULL_BRUSH, PS_SOLID, SelectObject,
+    };
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画笔 = CreatePen(PS_SOLID, 线宽, COLORREF(颜色));
+        if 画笔.is_invalid() {
+            return;
+        }
+        let 旧笔 = SelectObject(设备上下文, 画笔.into());
+        let 旧刷 = SelectObject(设备上下文, GetStockObject(NULL_BRUSH));
+        let _ = Ellipse(设备上下文, cx - 半径, cy - 半径, cx + 半径, cy + 半径);
+        SelectObject(设备上下文, 旧刷);
+        SelectObject(设备上下文, 旧笔);
+        let _ = DeleteObject(画笔.into());
+    }
+}
+
+/// 实心圆点
+pub fn 画圆点(设备上下文: isize, cx: i32, cy: i32, 半径: i32, 颜色: u32) {
+    if 半径 <= 0 {
+        return;
+    }
+    use windows::Win32::Graphics::Gdi::{Ellipse, GetStockObject, NULL_PEN};
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画刷 = CreateSolidBrush(COLORREF(颜色));
+        if 画刷.is_invalid() {
+            return;
+        }
+        let 旧刷 = SelectObject(设备上下文, 画刷.into());
+        let 旧笔 = SelectObject(设备上下文, GetStockObject(NULL_PEN));
+        let _ = Ellipse(设备上下文, cx - 半径, cy - 半径, cx + 半径 + 1, cy + 半径 + 1);
+        SelectObject(设备上下文, 旧笔);
+        SelectObject(设备上下文, 旧刷);
+        let _ = DeleteObject(画刷.into());
+    }
+}
