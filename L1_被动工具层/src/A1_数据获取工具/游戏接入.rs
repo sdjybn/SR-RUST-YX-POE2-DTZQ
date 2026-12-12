@@ -294,6 +294,31 @@ mod tests {
     use super::元数据稀有度;
 
     #[test]
+    fn 门只认区域通道() {
+        use super::实体类;
+        use super::归类;
+        assert_eq!(
+            归类(
+                "AreaTransition",
+                "Metadata/MiscellaneousObjects/AreaTransition_Animate"
+            ),
+            Some(实体类::门)
+        );
+        // 力场门与地形门都不是跨区域通道 → 不进门图层
+        assert_ne!(
+            归类("Misc", "Metadata/MiscellaneousObjects/BossForceFieldDoor"),
+            Some(实体类::门)
+        );
+        assert_ne!(
+            归类(
+                "QuestObject",
+                "Metadata/Terrain/Gallows/Act4/4_8b/Objects/ChurchBackDoor"
+            ),
+            Some(实体类::门)
+        );
+    }
+
+    #[test]
     fn 传奇怪按元数据识别() {
         // 实机样本：传奇boss只有 2 条词缀，靠路径里的 Boss 才能认出来
         assert_eq!(
@@ -307,7 +332,13 @@ mod tests {
 }
 
 fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
-    if 分类 == "AreaTransition" || 元数据.contains("Door") {
+    // 「门」= 跨区域通道，只认数据面的 AreaTransition 分类。
+    // 实机证据（examples/门探针）：
+    //   AreaTransition（MiscellaneousObjects/AreaTransition_Animate）带小地图图标，区域里一直存在 → 真门；
+    //   MiscellaneousObjects/BossForceFieldDoor 是 Boss 力场门（分类 Misc），不跨区域；
+    //   Terrain/.../Objects/ChurchBackDoor 是地形里的门（分类 QuestObject），也不跨区域。
+    // 早先按「路径含 Door」判门，把这三种混成了一个图层，已改掉。
+    if 分类 == "AreaTransition" {
         return Some(实体类::门);
     }
     if matches!(分类, "Waypoint" | "Portal") {
@@ -341,6 +372,8 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
 pub struct 实体行 {
     pub 地址: u64,
     pub 分类: String,
+    /// 完整元数据路径（诊断用；产品逻辑只用 元数据尾）
+    pub 元数据: String,
     /// 实体带 MinimapIcon 组件（= 游戏自己小地图上会给它图标）
     pub 有图标: bool,
     pub 格: (i64, i64),
@@ -386,6 +419,7 @@ pub fn 读实体行(
             Some(实体行 {
                 地址: e.地址,
                 分类: e.分类.to_string(),
+                元数据: e.元数据.clone(),
                 有图标: e.有图标,
                 格: 地形.格位(wx, wy),
                 元数据尾: e.元数据.rsplit('/').next().unwrap_or("").to_string(),
@@ -419,9 +453,17 @@ pub fn 读地图标记(
             }
         }
     }
-    let 最大上限 = 候选上限.iter().copied().max().unwrap_or(0);
-    // 本体门槛：达到最大值的 1/10（护卫类通常只有本体的百分之几）
-    let 本体门槛 = 最大上限 / 10;
+    // 传奇门槛：本体的血量要比「次高候选」高一个量级；只有一只候选时要求绝对值达标。
+    //
+    // 实测（2026-12-13）：本体 242,933，同名护卫/技能代理 2,792（差 87 倍）。
+    // 早期用「最大值的 1/10」在真身不在场时会把最强的护卫推成 Boss，故改为两两差距。
+    const 绝对下限: u64 = 20_000;
+    候选上限.sort_unstable_by(|a, b| b.cmp(a));
+    let 本体门槛 = if 候选上限.len() >= 2 {
+        (候选上限[1] * 10).max(绝对下限)
+    } else {
+        绝对下限
+    };
 
     let mut 出 = Vec::new();
     // 实体表里同一只怪可能出现多条（同坐标同元数据），按「格 + 元数据」去重
