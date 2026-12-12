@@ -28,8 +28,8 @@ export function 应用壳() {
   const [颜色, set颜色] = useState<颜色组>(默认颜色);
   const [图层, set图层] = useState<图层组>(默认图层);
   const [透明度, set透明度] = useState<透明度组>(默认透明度);
-  const [百分比, set百分比] = useState(100);
-  const [范围, set范围] = useState<[number, number]>([30, 250]);
+  const [百分比, set百分比] = useState(10);
+  const [范围, set范围] = useState<[number, number]>([5, 100]);
 
   const 拉一次 = useCallback(async () => {
     try {
@@ -215,10 +215,23 @@ export function 应用壳() {
             className="opacity-range"
             min={范围[0]}
             max={范围[1]}
-            step={5}
+            step={1}
             value={百分比}
             onChange={(事件) => void 调百分比(Number(事件.target.value))}
           />
+          <div className="刻度行">
+            {[5, 10, 20, 40, 60, 80, 100].map((v) => (
+              <span
+                key={v}
+                className={Math.round(百分比) === v ? "is-current" : ""}
+                style={{
+                  left: ((v - 范围[0]) / Math.max(1, 范围[1] - 范围[0])) * 100 + "%",
+                }}
+              >
+                {v}
+              </span>
+            ))}
+          </div>
           <div className="kv-line">
             <span>玩家格</span>
             <span className="is-muted">

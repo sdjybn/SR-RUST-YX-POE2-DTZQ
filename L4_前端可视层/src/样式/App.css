@@ -802,3 +802,20 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .col-switch {
   text-align: center;
 }
+/* 缩放滑条刻度：位置按百分比对齐，当前值高亮 */
+.刻度行 {
+  position: relative;
+  height: 15px;
+  margin: -2px 0 8px;
+}
+.刻度行 span {
+  position: absolute;
+  transform: translateX(-50%);
+  font-size: 11px;
+  line-height: 15px;
+  color: var(--zs-wenzi-ruohua);
+}
+.刻度行 span.is-current {
+  color: var(--zs-wenzi-qiangdiao);
+  font-weight: 600;
+}
