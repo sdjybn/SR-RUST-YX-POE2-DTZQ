@@ -542,3 +542,25 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
   accent-color: var(--zs-jiaodian);
   background: transparent;
 }
+.color-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px 12px;
+}
+
+.color-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--zs-zihao-texiao);
+  color: var(--zs-wenzi-ruohua);
+}
+
+.color-item input[type="color"] {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--zs-bianjie-ruo);
+  background: transparent;
+  cursor: pointer;
+}

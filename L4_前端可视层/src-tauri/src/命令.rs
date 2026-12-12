@@ -72,26 +72,73 @@ pub fn 启动覆盖层(状态: State<应用状态>) -> Result<(), String> {
     if !l1_tools::窗口是否有效(目标.hwnd) {
         return Err("目标窗口已关闭，请重新选择".to_string());
     }
-    let 服务 = l3_command::覆盖服务::启动(目标.pid, 目标.hwnd, l3_command::默认窗口类名)?;
-    服务.设置透明度(状态.透明度.load(std::sync::atomic::Ordering::Relaxed));
+    let 透明度 = 状态.透明度.load(std::sync::atomic::Ordering::Relaxed);
+    let 服务 =
+        l3_command::覆盖服务::启动(目标.pid, 目标.hwnd, l3_command::默认窗口类名, 透明度)?;
+    if let Ok(配色) = 状态.配色.lock() {
+        服务.设置配色(*配色);
+    }
     if let Ok(mut 槽) = 状态.服务.lock() {
         *槽 = Some(服务);
     }
     Ok(())
 }
 
-/// 调覆盖层整体透明度（0~255）。窗口在跑就立刻生效，没跑就记下来，下次启动用
+/// 界面传上来的配色（"#RRGGBB"）
+#[derive(serde::Deserialize, Clone)]
+pub struct 颜色组 {
+    pub 内部: String,
+    pub 边缘: String,
+    pub 玩家: String,
+    pub 怪物: String,
+    pub 尸体: String,
+}
+
 #[tauri::command]
-pub fn 设置透明度(状态: State<应用状态>, 透明度: u8) -> Result<(), String> {
-    状态
-        .透明度
-        .store(透明度, std::sync::atomic::Ordering::Relaxed);
+pub fn 设置配色(状态: State<应用状态>, 颜色: 颜色组) -> Result<(), String> {
+    let 默认 = l3_command::配色::默认();
+    let 新配色 = l3_command::配色 {
+        内部: l3_command::配色::从十六进制(&颜色.内部, 默认.内部),
+        边缘: l3_command::配色::从十六进制(&颜色.边缘, 默认.边缘),
+        玩家: l3_command::配色::从十六进制(&颜色.玩家, 默认.玩家),
+        怪物: l3_command::配色::从十六进制(&颜色.怪物, 默认.怪物),
+        尸体: l3_command::配色::从十六进制(&颜色.尸体, 默认.尸体),
+    };
+    if let Ok(mut 存) = 状态.配色.lock() {
+        *存 = 新配色;
+    }
     if let Ok(服务) = 状态.服务.lock() {
         if let Some(服务) = 服务.as_ref() {
-            服务.设置透明度(透明度);
+            服务.设置配色(新配色);
         }
     }
     Ok(())
+}
+
+/// 调覆盖层整体透明度（0~255）。窗口在跑就立刻生效，没跑就记下来，下次启动用
+#[tauri::command]
+pub fn 设置透明度(状态: State<应用状态>, alpha: u8) -> Result<(), String> {
+    状态.透明度.store(alpha, std::sync::atomic::Ordering::Relaxed);
+    let mut 已应用 = false;
+    if let Ok(服务) = 状态.服务.lock() {
+        if let Some(服务) = 服务.as_ref() {
+            服务.设置透明度(alpha);
+            已应用 = true;
+        }
+    }
+    记一行(format!("设置透明度 alpha={alpha} 已应用={已应用}"));
+    Ok(())
+}
+
+/// 简单落地日志（排查 IPC/生效问题用）
+fn 记一行(文本: String) {
+    use std::io::Write;
+    let Some(基) = std::env::var("APPDATA").ok() else { return };
+    let 路径 = format!("{基}\\dtzq\\界面命令.log");
+    let _ = std::fs::create_dir_all(format!("{基}\\dtzq"));
+    if let Ok(mut 文件) = std::fs::OpenOptions::new().create(true).append(true).open(路径) {
+        let _ = writeln!(文件, "{文本}");
+    }
 }
 
 #[tauri::command]
@@ -152,6 +199,7 @@ pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 
         启动覆盖层,
         停止覆盖层,
         设置透明度,
+        设置配色,
         读取覆盖状态
     ]
 }

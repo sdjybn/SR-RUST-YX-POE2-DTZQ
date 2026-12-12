@@ -20,6 +20,8 @@ pub struct 目标窗口 {
 pub struct 应用状态 {
     /// 覆盖层整体透明度（0~255），界面可调
     pub 透明度: std::sync::atomic::AtomicU8,
+    /// 覆盖层配色（界面可调），启动时带上
+    pub 配色: Mutex<l3_command::配色>,
     pub 目标: Mutex<Option<目标窗口>>,
     pub 服务: Mutex<Option<覆盖服务>>,
     pub 配置路径: PathBuf,
@@ -29,6 +31,7 @@ impl 应用状态 {
     pub fn 新建(配置路径: PathBuf) -> Self {
         let 目标 = 读目标(&配置路径);
         Self {
+            配色: Mutex::new(l3_command::配色::默认()),
             透明度: std::sync::atomic::AtomicU8::new(190),
             目标: Mutex::new(目标),
             服务: Mutex::new(None),

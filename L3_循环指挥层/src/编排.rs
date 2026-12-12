@@ -42,12 +42,50 @@ impl 视图模式 {
     }
 }
 
+/// 覆盖层用到的颜色（都是 GDI COLORREF：0x00BBGGRR）
+#[derive(Clone, Copy)]
+pub struct 配色 {
+    pub 内部: u32,
+    pub 边缘: u32,
+    pub 玩家: u32,
+    pub 怪物: u32,
+    pub 尸体: u32,
+}
+
+impl 配色 {
+    pub fn 默认() -> Self {
+        Self {
+            内部: 0x0033_7A4A,
+            边缘: 0x0066_FF99,
+            玩家: 0x0022_2BFF,
+            怪物: 0x0040_40FF,
+            尸体: 0x0040_4040,
+        }
+    }
+
+    /// "#RRGGBB" → COLORREF
+    pub fn 从十六进制(文本: &str, 兜底: u32) -> u32 {
+        let 去井 = 文本.trim().trim_start_matches('#');
+        if 去井.len() != 6 {
+            return 兜底;
+        }
+        let Ok(值) = u32::from_str_radix(去井, 16) else {
+            return 兜底;
+        };
+        let r = (值 >> 16) & 0xFF;
+        let g = (值 >> 8) & 0xFF;
+        let b = 值 & 0xFF;
+        (b << 16) | (g << 8) | r
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct 视图参数 {
     pub 模式: 视图模式,
     pub 缩放: f64,
     pub 偏移X: i32,
     pub 偏移Y: i32,
+    pub 配色: 配色,
 }
 
 pub fn 默认视图参数() -> 视图参数 {
@@ -58,6 +96,7 @@ pub fn 默认视图参数() -> 视图参数 {
         缩放: 默认缩放,
         偏移X: 0,
         偏移Y: 0,
+        配色: 配色::默认(),
     }
 }
 
@@ -135,7 +174,7 @@ pub fn 取锁<T>(锁: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 pub fn 一把读取(
     进程号: u32, 上次静态号: u64, 上次图像: Option<Arc<l2_logic::整图掩码>>,
-    上次整图: Option<Arc<l2_logic::整图掩码>>
+    上次整图: Option<Arc<l2_logic::整图掩码>>, 配色值: 配色
 ) -> Result<共享状态, String> {
     let 游戏 = l1_tools::连接进程(进程号)?;
     let 句柄 = 游戏.句柄();
@@ -154,8 +193,8 @@ pub fn 一把读取(
             地形.格宽,
             地形.格高,
             |x, y| 地形.可走值(x, y) == Some(0),
-            走格色,
-            边缘色,
+            配色值.内部,
+            配色值.边缘,
             墙色,
         ));
         (Some(图.clone()), Some(图))
@@ -184,13 +223,20 @@ pub fn 一把读取(
     })
 }
 
-fn 读取线程(共享: Arc<Mutex<共享状态>>, 进程号: u32, 停止: Arc<AtomicBool>) {
+fn 读取线程(
+    共享: Arc<Mutex<共享状态>>, 进程号: u32, 停止: Arc<AtomicBool>, 参数: Arc<Mutex<视图参数>>
+) {
+    let mut 上次配色 = 配色::默认();
     while !停止.load(Ordering::Relaxed) {
+        // 锁顺序固定：先 参数 再 共享
+        let 当前配色 = 取锁(&参数).配色;
         let (上次号, 上次图, 上次整图) = {
             let 锁 = 取锁(&共享);
             (锁.静态号, 锁.图像.clone(), 锁.整图.clone())
         };
-        match 一把读取(进程号, 上次号, 上次图, 上次整图) {
+        let 换色 = 当前配色.内部 != 上次配色.内部 || 当前配色.边缘 != 上次配色.边缘;
+        let 号 = if 换色 { 0 } else { 上次号 };
+        match 一把读取(进程号, 号, 上次图, 上次整图, 当前配色) {
             Ok(新) => {
                 let mut 锁 = 取锁(&共享);
                 *锁 = 新;
@@ -201,6 +247,7 @@ fn 读取线程(共享: Arc<Mutex<共享状态>>, 进程号: u32, 停止: Arc<At
                 锁.说明 = e;
             }
         }
+        上次配色 = 当前配色;
         thread::sleep(Duration::from_millis(读间隔毫秒));
     }
 }
@@ -266,8 +313,10 @@ fn 画标记层(
         let dx = 框.目标左 + ((px - 框.源左) as f64 * 比例X) as i32;
         let dy = 框.目标上 + ((py - 框.源上) as f64 * 比例Y) as i32;
         let 色 = if !标记.存活 {
-            // 尸体：暗灰，和活着的区分开
-            0x0040_4040
+            参数.配色.尸体
+        } else if matches!(标记.类, l1_tools::实体类::怪物 | l1_tools::实体类::稀有 | l1_tools::实体类::Boss)
+        {
+            参数.配色.怪物
         } else {
             类别颜色(标记.类)
         };
@@ -334,7 +383,7 @@ fn 绘制(
                 if px >= 框.源左 && px < 框.源左 + 框.源宽 && py >= 框.源上 && py < 框.源上 + 框.源高 {
                     let dx = 框.目标左 + ((px - 框.源左) as f64 * 比例X) as i32;
                     let dy = 框.目标上 + ((py - 框.源上) as f64 * 比例Y) as i32;
-                    l1_tools::画标记(设备上下文, dx, dy, 玩家色, 8);
+                    l1_tools::画标记(设备上下文, dx, dy, 参数.配色.玩家, 8);
                 }
             }
         }
@@ -355,7 +404,9 @@ pub struct 覆盖服务 {
 }
 
 impl 覆盖服务 {
-    pub fn 启动(进程号: u32, 窗口句柄: isize, 窗口类名: &str) -> Result<Self, String> {
+    pub fn 启动(
+        进程号: u32, 窗口句柄: isize, 窗口类名: &str, 透明度: u8
+    ) -> Result<Self, String> {
         let 共享 = Arc::new(Mutex::new(共享状态::新建()));
         let 参数 = Arc::new(Mutex::new(默认视图参数()));
         let 停止 = Arc::new(AtomicBool::new(false));
@@ -368,12 +419,13 @@ impl 覆盖服务 {
             绘制(上下文.设备上下文, 上下文.宽, 上下文.高, &状态, &参);
         });
 
-        let 管理器 = Arc::new(建覆盖层(&覆盖配置::新建(窗口类名), 回调)?);
+        let 管理器 = Arc::new(建覆盖层(&覆盖配置::新建(窗口类名).设置Alpha(透明度), 回调)?);
         挂到窗口(&管理器, 窗口句柄);
 
         let 读停止 = 停止.clone();
         let 读共享 = 共享.clone();
-        let 读取线程 = thread::spawn(move || 读取线程(读共享, 进程号, 读停止));
+        let 读参数 = 参数.clone();
+        let 读取线程 = thread::spawn(move || 读取线程(读共享, 进程号, 读停止, 读参数));
 
         let 绘制停止 = 停止.clone();
         let 绘制管理器 = 管理器.clone();
@@ -445,6 +497,14 @@ impl 覆盖服务 {
         self.管理器.设置透明度(透明度);
     }
 
+    /// 改配色（位图颜色会在下一轮读取时重建）
+    pub fn 设置配色(&self, 新配色: 配色) {
+        let mut 参 = 取锁(&self.参数);
+        参.配色 = 新配色;
+        drop(参);
+        self.管理器.重绘();
+    }
+
     pub fn 停止(&mut self) {
         self.停止.store(true, Ordering::Relaxed);
         self.管理器.停止();
@@ -472,7 +532,7 @@ pub fn 运行(窗口类名: &str) -> Result<(), String> {
     println!("游戏窗口句柄={窗口句柄:#x}");
     println!("热键: PageUp/PageDown 缩放 | 方向键 锚点微调 | Home 复位 | Ctrl+Tab 整图对照");
 
-    let _服务 = 覆盖服务::启动(游戏.进程ID(), 窗口句柄, 窗口类名)?;
+    let _服务 = 覆盖服务::启动(游戏.进程ID(), 窗口句柄, 窗口类名, 190)?;
     println!("覆盖层已启动（Ctrl+C 退出）");
     loop {
         thread::sleep(Duration::from_secs(1));

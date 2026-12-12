@@ -3,13 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { 自绘标题栏 } from "./自绘标题栏";
 import { 选择目标窗口 } from "./选择目标窗口";
-import type { 覆盖状态 } from "../工具/类型";
+import type { 覆盖状态, 颜色组 } from "../工具/类型";
+import { 默认颜色 } from "../工具/类型";
 
 export function 应用壳() {
   const [置顶, set置顶] = useState(true);
   const [选择中, set选择中] = useState(false);
   const [状态, set状态] = useState<覆盖状态 | null>(null);
   const [忙, set忙] = useState(false);
+  const [颜色, set颜色] = useState<颜色组>(默认颜色);
 
   const 拉一次 = useCallback(async () => {
     try {
@@ -54,7 +56,17 @@ export function 应用壳() {
   const 调透明度 = async (值: number) => {
     set状态((旧) => (旧 ? { ...旧, 透明度: 值 } : 旧));
     try {
-      await invoke("设置透明度", { 透明度: 值 });
+      await invoke("设置透明度", { alpha: 值 });
+    } catch (错误) {
+      toast.error(String(错误));
+    }
+  };
+
+  const 改颜色 = async (键: keyof 颜色组, 值: string) => {
+    const 新 = { ...颜色, [键]: 值 };
+    set颜色(新);
+    try {
+      await invoke("设置配色", { 颜色: 新 });
     } catch (错误) {
       toast.error(String(错误));
     }
@@ -138,6 +150,33 @@ export function 应用壳() {
             value={状态?.透明度 ?? 190}
             onChange={(事件) => void 调透明度(Number(事件.target.value))}
           />
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <span className="panel-title">覆盖层配色</span>
+            <span className="panel-hint">改完立即生效</span>
+          </div>
+          <div className="color-grid">
+            {(
+              [
+                ["内部", "可走内部"],
+                ["边缘", "可走边缘"],
+                ["玩家", "玩家"],
+                ["怪物", "怪物"],
+                ["尸体", "怪物尸体"],
+              ] as [keyof 颜色组, string][]
+            ).map(([键, 名]) => (
+              <label className="color-item" key={键}>
+                <input
+                  type="color"
+                  value={颜色[键]}
+                  onChange={(事件) => void 改颜色(键, 事件.target.value)}
+                />
+                <span>{名}</span>
+              </label>
+            ))}
+          </div>
         </section>
 
         <div className="hotkey-hint">

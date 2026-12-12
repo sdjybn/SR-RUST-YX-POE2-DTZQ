@@ -26,6 +26,11 @@ impl 覆盖配置 {
             窗口Alpha: 190,
         }
     }
+
+    pub fn 设置Alpha(mut self, alpha: u8) -> Self {
+        self.窗口Alpha = alpha;
+        self
+    }
 }
 
 pub fn 建覆盖层(配置: &覆盖配置, 绘制: 绘制回调) -> Result<覆盖窗口管理器, String> {

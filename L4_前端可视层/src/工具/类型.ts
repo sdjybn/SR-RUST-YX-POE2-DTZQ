@@ -23,3 +23,18 @@ export interface 覆盖状态 {
   目标有效: boolean;
   透明度: number;
 }
+export interface 颜色组 {
+  内部: string;
+  边缘: string;
+  玩家: string;
+  怪物: string;
+  尸体: string;
+}
+
+export const 默认颜色: 颜色组 = {
+  内部: "#4a7a33",
+  边缘: "#99ff66",
+  玩家: "#ff2b22",
+  怪物: "#ff4040",
+  尸体: "#404040",
+};
