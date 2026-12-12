@@ -144,6 +144,28 @@ impl 图层开关 {
     }
 }
 
+/// 逐像素映射里遇到的不在色表中的颜色（诊断用，最多记 8 个）
+fn 未知登记(色: u32) {
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+    use std::sync::Mutex;
+    static 槽: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+    static 已报: AtomicBool = AtomicBool::new(false);
+    static 计数: AtomicU32 = AtomicU32::new(0);
+    let n = 计数.fetch_add(1, Ordering::Relaxed);
+    if n > 400_000 {
+        return;
+    }
+    if let Ok(mut v) = 槽.lock() {
+        if v.len() < 8 && !v.contains(&色) {
+            v.push(色);
+        }
+        if v.len() == 8 && !已报.swap(true, Ordering::Relaxed) {
+            let 文本: Vec<String> = v.iter().map(|c| format!("{c:#08x}")).collect();
+            l1_tools::诊断一行(format!("未知颜色样本: {}", 文本.join(" ")));
+        }
+    }
+}
+
 /// 每类内容各自的透明度（0~255）
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct 图层透明度 {
@@ -369,6 +391,7 @@ fn 画标记层(
     }
     let 比例X = 框.目标宽 as f64 / 框.源宽.max(1) as f64;
     let 比例Y = 框.目标高 as f64 / 框.源高.max(1) as f64;
+    let mut 画出 = 0usize;
     for 标记 in &状态.标记 {
         let (px, py) = match 参数.模式 {
             视图模式::跟随玩家 => match &状态.图像 {
@@ -412,6 +435,17 @@ fn 画标记层(
             | l1_tools::实体类::传送点
             | l1_tools::实体类::宝箱 => l1_tools::画标记(设备上下文, dx, dy, 色, 5),
             _ => l1_tools::画标记(设备上下文, dx, dy, 色, 3),
+        }
+        画出 += 1;
+    }
+    {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static 上次: AtomicUsize = AtomicUsize::new(usize::MAX);
+        if 上次.swap(画出, Ordering::Relaxed) != 画出 {
+            l1_tools::诊断一行(format!(
+                "标记层 候选={} 画出={} 框源=({},{} {}x{})",
+                状态.标记.len(), 画出, 框.源左, 框.源上, 框.源宽, 框.源高
+            ));
         }
     }
 }
@@ -472,7 +506,6 @@ fn 绘制(
             }
         }
     }
-    写标签(设备上下文, 24, 56, &说明文字(状态, 参数), 18, 0x00FFFFFF, 0x0020_1414);
     l1_tools::双缓冲结束(窗口设备上下文, 窗宽, 窗高);
 }
 
@@ -516,7 +549,7 @@ impl 覆盖服务 {
             let 色 = 参.配色;
             let 层 = 参.图层;
             let a = 参.透明度表;
-            let 表: [(u32, u8); 11] = [
+            let 表: [(u32, u8); 9] = [
                 (色.道路, if 层.道路 { a.道路 } else { 0 }),
                 (色.墙体, if 层.墙体 { a.墙体 } else { 0 }),
                 (色.玩家, if 层.玩家 { a.玩家 } else { 0 }),
@@ -526,9 +559,6 @@ impl 覆盖服务 {
                 (色.尸体, if 层.尸体 { a.尸体 } else { 0 }),
                 (色.宝箱, if 层.宝箱 { a.宝箱 } else { 0 }),
                 (色.其他实体, if 层.其他实体 { a.其他实体 } else { 0 }),
-                // 顶部说明文字：白色字 + 深色底，固定不透明
-                (0x00FF_FFFF, 235),
-                (0x0014_1420, 200),
             ];
             for 值 in 缓冲.iter_mut() {
                 let c = *值 & 0x00FF_FFFF;
@@ -538,6 +568,7 @@ impl 覆盖服务 {
                 }
                 // 表里没有的颜色一律透明：宁可少画，也不要把混出来的杂色透出去
                 let mut alpha: u32 = 0;
+                未知登记(c);
                 for (色值, 层alpha) in 表.iter() {
                     if *色值 != 0 && *色值 == c {
                         alpha = *层alpha as u32;
@@ -778,6 +809,20 @@ fn 服务工作线程(
                 记一次(4, "读数据前");
                 match 一把读取(进程号, 号, 上次图.clone(), 当前配色, &上次标记, 重读标记) {
                     Ok(mut 新) => {
+                        {
+                            let 活 = 新.标记.iter().filter(|m| m.存活).count();
+                            let 尸 = 新.标记.len() - 活;
+                            let 分类 = |类: l1_tools::实体类| 新.标记.iter().filter(|m| m.类 == 类).count();
+                            l1_tools::诊断一行(format!(
+                                "标记 总={} 活={} 尸={} 玩家像素={:?} 玩家格={:?} 怪={} 稀={} 传={} 箱={} 其他={}",
+                                新.标记.len(), 活, 尸, 新.玩家像素, 新.玩家格,
+                                分类(l1_tools::实体类::怪物),
+                                分类(l1_tools::实体类::稀有),
+                                分类(l1_tools::实体类::Boss),
+                                分类(l1_tools::实体类::宝箱),
+                                分类(l1_tools::实体类::其他)
+                            ));
+                        }
                         if 重读标记 {
                             // 玩家 4 格内的宝箱视为已交互
                             if let Some((px, py)) = 新.玩家格 {
