@@ -125,7 +125,6 @@ export function 应用壳() {
             className={"console-tile" + (已绑定 ? " is-bound" : "")}
             onClick={() => set选择中(true)}
           >
-            <span className="tile-icon">◎</span>
             <span className="tile-label">选择程序</span>
             <span className="tile-sub">{状态?.目标标题 || "未选择"}</span>
           </button>
@@ -135,8 +134,7 @@ export function 应用壳() {
             disabled={忙 || (!已绑定 && !运行中)}
             onClick={() => void (运行中 ? 停止() : 启动())}
           >
-            <span className="tile-icon">{运行中 ? "■" : "▶"}</span>
-            <span className="tile-label">{运行中 ? "停止覆盖" : "启动覆盖"}</span>
+            <span className="tile-label">{运行中 ? "停止覆盖" : "启动覆盖层"}</span>
             <span className="tile-sub">
               {状态?.已连接 ? "已连接" : 运行中 ? "连接中" : "未启动"}
             </span>
@@ -146,7 +144,12 @@ export function 应用壳() {
         <section className="panel">
           <div className="panel-head">
             <span className="panel-title">显示内容</span>
-            <span className="panel-hint">颜色 · 开关 · 透明度</span>
+          </div>
+          <div className="layer-header">
+            <span className="col-color">颜色</span>
+            <span className="col-name">内容</span>
+            <span className="col-alpha">透明度</span>
+            <span className="col-switch">显示</span>
           </div>
           <ul className="layer-list">
             {图层清单.map(({ 键, 名 }) => (
