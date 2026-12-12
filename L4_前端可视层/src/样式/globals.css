@@ -1,6 +1,3 @@
-@tailwind components;
-@tailwind utilities;
-
 /* 站神同款主题「暗·暗金」深色令牌（从 主题模型.rs 色彩数学精确派生） */
 :root {
   color-scheme: dark;
