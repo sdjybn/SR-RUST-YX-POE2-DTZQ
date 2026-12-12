@@ -263,13 +263,46 @@ pub fn 读词缀条数(句柄: windows::Win32::Foundation::HANDLE, 实体: u64) 
     Some(条.min(99) as i64)
 }
 
-/// 稀有度：0 普通 / 1 稀有 / 2 传奇
+/// 从元数据路径判断稀有度：0 普通 / 1 稀有 / 2 传奇。
+///
+/// 实机证据（2026-12-13 稀有度探针）：传奇怪 `TwilightOrderGuardBoss@52` 只有 **2 条词缀**，
+/// 而旧判据要求「词缀 ≥8 才算传奇」→ 必然把传奇判成普通。真正的标志在路径里：
+/// 传奇带 Boss/Unique，稀有时带 Rare。词缀条数只作为兜底（见 读稀有度）。
+pub fn 元数据稀有度(元数据: &str) -> u8 {
+    let 小 = 元数据.to_ascii_lowercase();
+    if 小.contains("boss") || 小.contains("unique") {
+        2
+    } else if 小.contains("rare") {
+        1
+    } else {
+        0
+    }
+}
+
+/// 稀有度兜底：0 普通 / 1 稀有 / 2 传奇（按词缀条数猜，只在元数据没线索时用）
 /// 判据 = 词缀条数（POE2 稀有怪 3~7 条、传奇/首领 ≥8 条）
 pub fn 读稀有度(句柄: windows::Win32::Foundation::HANDLE, 实体: u64) -> u8 {
     match 读词缀条数(句柄, 实体) {
         Some(条) if 条 >= 8 => 2,
         Some(条) if 条 >= 3 => 1,
         _ => 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::元数据稀有度;
+
+    #[test]
+    fn 传奇怪按元数据识别() {
+        // 实机样本：传奇boss只有 2 条词缀，靠路径里的 Boss 才能认出来
+        assert_eq!(
+            元数据稀有度("Metadata/Monsters/TwilightOrder/TwilightOrderGuardBoss@52"),
+            2
+        );
+        assert_eq!(元数据稀有度("Metadata/Monsters/SomeUniqueThing"), 2);
+        assert_eq!(元数据稀有度("Metadata/Monsters/RareMonster/Thing"), 1);
+        assert_eq!(元数据稀有度("Metadata/Monsters/ShockwaveTotem@24"), 0);
     }
 }
 
@@ -306,11 +339,34 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
 /// 只给诊断与自检用；产品逻辑走 读地图标记。
 #[derive(Clone, Debug)]
 pub struct 实体行 {
+    pub 地址: u64,
     pub 分类: String,
     /// 实体带 MinimapIcon 组件（= 游戏自己小地图上会给它图标）
     pub 有图标: bool,
     pub 格: (i64, i64),
     pub 元数据尾: String,
+}
+
+/// 实体生命 (当前, 上限)；读不到返回 None（探针用）
+pub fn 读实体生命(
+    句柄: windows::Win32::Foundation::HANDLE, 实体: u64
+) -> Option<(u32, u32)> {
+    poe_current::游戏世界::读实体生命资源(句柄, 实体).map(|l| (l.生命当前, l.生命上限))
+}
+
+/// ObjectMagicProperties 组件前 `长度` 字节的原始转储（稀有度探针用）。
+///
+/// 找稀有度字段时不要猜偏移：拿真机上的传奇/稀有/普通各打一份，比出「只有它变」的那一列。
+pub fn 魔法属性转储(
+    句柄: windows::Win32::Foundation::HANDLE,
+    实体: u64,
+    长度: usize,
+) -> Vec<u8> {
+    let omp = poe_current::游戏世界::读组件(句柄, 实体, "ObjectMagicProperties");
+    if omp == 0 {
+        return Vec::new();
+    }
+    poe_current::内存读::读字节(句柄, omp, 长度).unwrap_or_default()
 }
 
 /// 读实体表并换算成格；`含睡眠=true` 会把「离得远、已卸载」的那棵树也读出来。
@@ -328,6 +384,7 @@ pub fn 读实体行(
         .filter_map(|e| {
             let (wx, wy, _) = e.世界?;
             Some(实体行 {
+                地址: e.地址,
                 分类: e.分类.to_string(),
                 有图标: e.有图标,
                 格: 地形.格位(wx, wy),
@@ -375,14 +432,26 @@ pub fn 读地图标记(
         // 怪物：用词缀条数判稀有度，再看生命判死活（只在近处读组件，避免上千次内存读）
         let mut 存活 = true;
         if matches!(类, 实体类::怪物) && 近 {
-            match 读稀有度(句柄值, 实体.地址) {
+            let 生命 = poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址);
+            let 上限 = 生命.map(|l| l.生命上限).unwrap_or(0);
+            // 元数据是主判据（Boss/Unique/Rare），词缀条数只在元数据无线索时兜底
+            let 元数据稀有 = 元数据稀有度(&实体.元数据);
+            let mut 稀有 = if 元数据稀有 > 0 {
+                元数据稀有
+            } else {
+                读稀有度(句柄值, 实体.地址)
+            };
+            // 路径里有 Boss 但压根没有生命上限的（如 GuardBossDescry）是占位物件，不当传奇
+            if 稀有 == 2 && 上限 == 0 {
+                稀有 = 0;
+            }
+            match 稀有 {
                 2 => 类 = 实体类::Boss,
                 1 => 类 = 实体类::稀有,
                 _ => {}
             }
-            if let Some(生命) = poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址)
-            {
-                存活 = 生命.生命当前 > 0;
+            if let Some(l) = 生命 {
+                存活 = l.生命当前 > 0;
             }
         }
         // NPC 名字：元数据最后一段（如 Metadata/NPC/Town/CaptainFairgraves → CaptainFairgraves），
