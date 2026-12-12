@@ -370,6 +370,38 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
     None
 }
 
+/// 一个实体表头：节点地址、自报数量、头节点原始字节。
+pub type 实体表头 = (u64, u64, Vec<u8>);
+
+/// 实体表两个表头（醒着头, 睡眠头）前 `长度` 字节的原始转储 + 各自自报数量。
+/// 用来判断「睡眠树」到底是不是和醒着树同一种容器结构。
+pub fn 实体表头转储(句柄: isize, 长度: usize) -> Option<(实体表头, 实体表头)> {
+    use poe_current::内存读;
+    let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
+    let 实例 = poe_current::游戏世界::找区域实例(句柄).ok()?;
+    let 列表基 = 实例 + poe_current::偏移表::区域_实体列表();
+    let 读头 = |头偏移: u64, 数偏移: u64| {
+        let 头 = 内存读::读值::<u64>(句柄值, 列表基 + 头偏移).unwrap_or(0);
+        let 数 = 内存读::读值::<u32>(句柄值, 列表基 + 数偏移).unwrap_or(0) as u64;
+        let 块 = if 头 == 0 {
+            Vec::new()
+        } else {
+            内存读::读字节(句柄值, 头, 长度).unwrap_or_default()
+        };
+        (头, 数, 块)
+    };
+    Some((
+        读头(
+            poe_current::偏移表::实体表_醒着头(),
+            poe_current::偏移表::实体表_醒着数(),
+        ),
+        读头(
+            poe_current::偏移表::实体表_睡眠头(),
+            poe_current::偏移表::实体表_睡眠数(),
+        ),
+    ))
+}
+
 /// 区域自报的实体数量（醒着, 睡眠）。用来核对 读实体表 有没有被遍历上限截断。
 pub fn 读实体自报数(句柄: isize) -> Option<(u32, u32)> {
     let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
