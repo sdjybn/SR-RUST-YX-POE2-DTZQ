@@ -1,0 +1,30 @@
+[workspace]
+members = [
+    "L1_被动工具层",
+    "L2_业务逻辑层",
+    "L3_循环指挥层",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+
+[workspace.dependencies]
+windows = "0.62"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+needless_pass_by_value = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "unwind"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

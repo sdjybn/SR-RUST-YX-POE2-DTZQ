@@ -1,0 +1,17 @@
+[package]
+name = "l3-command"
+version.workspace = true
+edition = "2021"
+
+[[bin]]
+name = "poe2-dtzq"
+path = "src/main.rs"
+
+[dependencies]
+l1-tools = { path = "../L1_被动工具层" }
+l2-logic = { path = "../L2_业务逻辑层" }
+windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
+log = "0.4"
+
+[lints]
+workspace = true

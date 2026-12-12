@@ -1,0 +1,4 @@
+# 增量编译在本类仓曾产生损坏的匿名符号（LNK2019 anon.*.llvm.*），
+# 尤其改动底层库 feature（diceng-ku 的 overlay）之后。故关闭增量编译。
+[build]
+incremental = false

@@ -1,0 +1,21 @@
+[package]
+name = "l1-tools"
+version.workspace = true
+edition = "2021"
+
+[dependencies]
+diceng-ku = { path = "../../../03-底层库-供其他仓引用/私人-rust-工具-开发-脚本后端底层功能/后端底层工具/底层库", default-features = false, features = [
+    "overlay",
+    "window-manager",
+] }
+poe-current = { path = "../../../03-底层库-供其他仓引用/私人-rust-工具-POE-内存寻址/版本封装/现行" }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+log = "0.4"
+
+[lints]
+workspace = true
