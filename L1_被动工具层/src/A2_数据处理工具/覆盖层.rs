@@ -127,22 +127,50 @@ pub fn 画线段组(设备上下文: isize, 段们: &[[i32; 4]], 粗细: i32, �
 
 /// 在覆盖层上写一行小字（NPC 名字等）。
 ///
-/// 用透明背景：逐像素上色只认调色板里的精确颜色，带底色反而会让标签自己变成一块色斑。
+/// 必须用 NONANTIALIASED_QUALITY：逐像素上色只认调色板里的**精确颜色**，
+/// 抗锯齿字形会与黑底混出大量中间色 → 被判成未知色 → 字变成碎片
+/// （实机现象：NPC 名字是一堆绿色碎块）。关掉抗锯齿后字形像素就是纯色。
 pub fn 写文字(
     设备上下文: isize, 左: i32, 上: i32, 文本: &str, 字号: i32, 文字色: u32
 ) {
+    use windows::core::PCWSTR;
+    use windows::Win32::Graphics::Gdi::{
+        CreateFontW, DeleteObject, SelectObject, SetBkMode, SetTextColor, TextOutW,
+        CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, NONANTIALIASED_QUALITY, OUT_DEFAULT_PRECIS,
+        TRANSPARENT,
+    };
     if 文本.is_empty() {
         return;
     }
-    dicengku::覆盖层::覆盖绘制::绘制标签(
-        HDC(设备上下文 as *mut _),
-        左,
-        上,
-        文本,
-        字号,
-        文字色,
-        None,
-    );
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    let 宽字符: Vec<u16> = 文本.encode_utf16().collect();
+    unsafe {
+        let 字体 = CreateFontW(
+            -字号,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            NONANTIALIASED_QUALITY,
+            0u32, // pitch = DEFAULT_PITCH, family = FF_DONTCARE（两者都是 0）
+            PCWSTR::null(),
+        );
+        if 字体.is_invalid() {
+            return;
+        }
+        let 旧字体 = SelectObject(设备上下文, 字体.into());
+        SetBkMode(设备上下文, TRANSPARENT);
+        SetTextColor(设备上下文, COLORREF(文字色));
+        let _ = TextOutW(设备上下文, 左, 上, &宽字符);
+        SelectObject(设备上下文, 旧字体);
+        let _ = DeleteObject(字体.into());
+    }
 }
 
 /// 在指定位置画一个小十字（实体标记）
