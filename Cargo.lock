@@ -1783,7 +1783,7 @@ dependencies = [
 
 [[package]]
 name = "l1-tools"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "diceng-ku",
  "log",
@@ -1793,11 +1793,11 @@ dependencies = [
 
 [[package]]
 name = "l2-logic"
-version = "0.1.0"
+version = "0.1.2"
 
 [[package]]
 name = "l3-command"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "l1-tools",
  "l2-logic",
@@ -2443,7 +2443,7 @@ dependencies = [
 
 [[package]]
 name = "poe2-dtzq"
-version = "0.1.0"
+version = "0.1.2"
 dependencies = [
  "l1-tools",
  "l3-command",

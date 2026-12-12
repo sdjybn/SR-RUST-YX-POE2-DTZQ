@@ -1,9 +1,9 @@
 #![allow(non_snake_case)]
 
-#[path = "命令.rs"]
-pub mod 命令;
 #[path = "启动.rs"]
 pub mod 启动;
+#[path = "命令.rs"]
+pub mod 命令;
 #[path = "状态.rs"]
 pub mod 状态;
 

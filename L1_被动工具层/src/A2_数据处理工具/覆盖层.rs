@@ -3,12 +3,12 @@
 use std::sync::Arc;
 
 use dicengku::覆盖层::覆盖窗口::{
-    覆盖窗口管理器, 覆盖窗口配置, 覆盖目标, 矩形口径, 绘制回调, 透明模式,
+    矩形口径, 绘制回调, 覆盖目标, 覆盖窗口管理器, 覆盖窗口配置, 透明模式,
 };
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC, DeleteObject,
-    FillRect, SelectObject, SetStretchBltMode, HBITMAP, HDC, HGDIOBJ, COLORONCOLOR, SRCCOPY,
+    FillRect, SelectObject, SetStretchBltMode, COLORONCOLOR, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
 };
 
 /// 覆盖层透明方式：抠底 + 窗口级 alpha（位图背景用同一品红即镂空）
@@ -43,7 +43,9 @@ impl 覆盖配置 {
     }
 }
 
-pub fn 建覆盖层(配置: &覆盖配置, 绘制: 绘制回调) -> Result<覆盖窗口管理器, String> {
+pub fn 建覆盖层(
+    配置: &覆盖配置, 绘制: 绘制回调
+) -> Result<覆盖窗口管理器, String> {
     let mut 窗口配置 = 覆盖窗口配置::新建(&配置.窗口类名)
         .设置透明(透明模式::半透明(配置.窗口Alpha))
         // 绘制回调每帧铺满整窗，所以关掉系统擦除，消掉「先擦后画」那一帧闪烁
@@ -87,18 +89,27 @@ pub fn 诊断写(文本: String) {
     let 路径 = std::env::var("APPDATA")
         .map(|基| format!("{基}\\dtzq\\诊断.log"))
         .unwrap_or_else(|_| "诊断.log".to_string());
-    if let Ok(mut 文件) = std::fs::OpenOptions::new().create(true).append(true).open(路径) {
+    if let Ok(mut 文件) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(路径)
+    {
         let _ = writeln!(文件, "{文本}");
     }
 }
 
 pub fn 贴位图(
-    设备上下文: isize, 图宽: i32, 图高: i32, 像素: &[u32], 源: (i32, i32, i32, i32),
-    目标: (i32, i32, i32, i32)
+    设备上下文: isize,
+    图宽: i32,
+    图高: i32,
+    像素: &[u32],
+    源: (i32, i32, i32, i32),
+    目标: (i32, i32, i32, i32),
 ) {
     let (源左, 源上, 源宽, 源高) = 源;
     let (目标左, 目标上, 目标宽, 目标高) = 目标;
-    if 图宽 <= 0 || 图高 <= 0 || 源宽 <= 0 || 源高 <= 0 || 目标宽 <= 0 || 目标高 <= 0 {
+    if 图宽 <= 0 || 图高 <= 0 || 源宽 <= 0 || 源高 <= 0 || 目标宽 <= 0 || 目标高 <= 0
+    {
         return;
     }
     // 只把「用到的那一块」拷进 DIB。整图拷贝是 121MB/帧，25fps 就是 3GB/s，
@@ -122,7 +133,7 @@ pub fn 贴位图(
 
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, StretchBlt,
-        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, SRCCOPY,
+        BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
     };
     let 设备上下文 = HDC(设备上下文 as *mut _);
     unsafe {
@@ -139,7 +150,8 @@ pub fn 贴位图(
             ..Default::default()
         };
         let mut 位: *mut core::ffi::c_void = core::ptr::null_mut();
-        let 段 = match CreateDIBSection(Some(设备上下文), &信息, DIB_RGB_COLORS, &mut 位, None, 0) {
+        let 段 = match CreateDIBSection(Some(设备上下文), &信息, DIB_RGB_COLORS, &mut 位, None, 0)
+        {
             Ok(段) => 段,
             Err(_) => return,
         };
@@ -157,11 +169,7 @@ pub fn 贴位图(
                 break;
             }
             let 行长 = 源止 - 源起;
-            core::ptr::copy_nonoverlapping(
-                像素.as_ptr().add(源起),
-                目标缓冲.add(行 * 宽u),
-                行长,
-            );
+            core::ptr::copy_nonoverlapping(像素.as_ptr().add(源起), 目标缓冲.add(行 * 宽u), 行长);
         }
         let 内存DC = CreateCompatibleDC(Some(设备上下文));
         if 内存DC.is_invalid() {
@@ -191,7 +199,9 @@ pub fn 贴位图(
     }
 }
 
-pub fn 画十字(设备上下文: isize, 窗宽: i32, 窗高: i32, 颜色: u32, 臂长: i32, 粗细: i32) {
+pub fn 画十字(
+    设备上下文: isize, 窗宽: i32, 窗高: i32, 颜色: u32, 臂长: i32, 粗细: i32
+) {
     let cx = 窗宽 / 2;
     let cy = 窗高 / 2;
     let 设备上下文 = HDC(设备上下文 as *mut _);
@@ -225,7 +235,13 @@ pub fn 画十字(设备上下文: isize, 窗宽: i32, 窗高: i32, 颜色: u32, 
 }
 
 pub fn 写标签(
-    设备上下文: isize, 左: i32, 上: i32, 文字: &str, 字号: i32, 文字色: u32, 背景色: u32
+    设备上下文: isize,
+    左: i32,
+    上: i32,
+    文字: &str,
+    字号: i32,
+    文字色: u32,
+    背景色: u32,
 ) {
     dicengku::覆盖层::覆盖绘制::绘制标签(
         HDC(设备上下文 as *mut _),
@@ -250,7 +266,12 @@ pub fn 填充矩形(设备上下文: isize, 左: i32, 上: i32, 右: i32, 下: i
         }
         let _ = FillRect(
             设备上下文,
-            &RECT { left: 左, top: 上, right: 右, bottom: 下 },
+            &RECT {
+                left: 左,
+                top: 上,
+                right: 右,
+                bottom: 下,
+            },
             画刷,
         );
         let _ = DeleteObject(画刷.into());
@@ -266,12 +287,22 @@ pub fn 画标记(设备上下文: isize, cx: i32, cy: i32, 颜色: u32, 臂长: 
         }
         let _ = FillRect(
             设备上下文,
-            &RECT { left: cx - 臂长, top: cy - 2, right: cx + 臂长 + 1, bottom: cy + 3 },
+            &RECT {
+                left: cx - 臂长,
+                top: cy - 2,
+                right: cx + 臂长 + 1,
+                bottom: cy + 3,
+            },
             画刷,
         );
         let _ = FillRect(
             设备上下文,
-            &RECT { left: cx - 2, top: cy - 臂长, right: cx + 3, bottom: cy + 臂长 + 1 },
+            &RECT {
+                left: cx - 2,
+                top: cy - 臂长,
+                right: cx + 3,
+                bottom: cy + 臂长 + 1,
+            },
             画刷,
         );
         let _ = DeleteObject(画刷.into());
@@ -290,7 +321,12 @@ pub fn 清屏(设备上下文: isize, 宽: i32, 高: i32) {
         }
         let _ = FillRect(
             设备上下文,
-            &RECT { left: 0, top: 0, right: 宽, bottom: 高 },
+            &RECT {
+                left: 0,
+                top: 0,
+                right: 宽,
+                bottom: 高,
+            },
             画刷,
         );
         let _ = DeleteObject(画刷.into());
@@ -331,7 +367,13 @@ unsafe fn 建缓冲(设备上下文: HDC, 宽: i32, 高: i32) -> Option<缓冲> 
         return None;
     }
     let 旧位图 = SelectObject(内存DC, 位图.into());
-    Some(缓冲 { 宽, 高, 内存DC, 位图, 旧位图 })
+    Some(缓冲 {
+        宽,
+        高,
+        内存DC,
+        位图,
+        旧位图,
+    })
 }
 
 /// 开始一帧：返回离屏 DC（后续所有绘制都画在它上面）
@@ -349,7 +391,9 @@ pub fn 双缓冲开始(设备上下文: isize, 宽: i32, 高: i32) -> isize {
             }
             *槽 = unsafe { 建缓冲(设备上下文, 宽, 高) };
         }
-        槽.as_ref().map(|b| b.内存DC.0 as isize).unwrap_or(设备上下文.0 as isize)
+        槽.as_ref()
+            .map(|b| b.内存DC.0 as isize)
+            .unwrap_or(设备上下文.0 as isize)
     })
 }
 
@@ -374,12 +418,22 @@ pub fn 画细标记(设备上下文: isize, cx: i32, cy: i32, 颜色: u32, 臂�
         }
         let _ = FillRect(
             设备上下文,
-            &RECT { left: cx - 臂长, top: cy, right: cx + 臂长 + 1, bottom: cy + 1 },
+            &RECT {
+                left: cx - 臂长,
+                top: cy,
+                right: cx + 臂长 + 1,
+                bottom: cy + 1,
+            },
             画刷,
         );
         let _ = FillRect(
             设备上下文,
-            &RECT { left: cx, top: cy - 臂长, right: cx + 1, bottom: cy + 臂长 + 1 },
+            &RECT {
+                left: cx,
+                top: cy - 臂长,
+                right: cx + 1,
+                bottom: cy + 臂长 + 1,
+            },
             画刷,
         );
         let _ = DeleteObject(画刷.into());
@@ -392,7 +446,7 @@ pub fn 画圆环(设备上下文: isize, cx: i32, cy: i32, 半径: i32, 线宽: 
         return;
     }
     use windows::Win32::Graphics::Gdi::{
-        CreatePen, Ellipse, GetStockObject, NULL_BRUSH, PS_SOLID, SelectObject,
+        CreatePen, Ellipse, GetStockObject, SelectObject, NULL_BRUSH, PS_SOLID,
     };
     let 设备上下文 = HDC(设备上下文 as *mut _);
     unsafe {
@@ -423,7 +477,13 @@ pub fn 画圆点(设备上下文: isize, cx: i32, cy: i32, 半径: i32, 颜色: 
         }
         let 旧刷 = SelectObject(设备上下文, 画刷.into());
         let 旧笔 = SelectObject(设备上下文, GetStockObject(NULL_PEN));
-        let _ = Ellipse(设备上下文, cx - 半径, cy - 半径, cx + 半径 + 1, cy + 半径 + 1);
+        let _ = Ellipse(
+            设备上下文,
+            cx - 半径,
+            cy - 半径,
+            cx + 半径 + 1,
+            cy + 半径 + 1,
+        );
         SelectObject(设备上下文, 旧笔);
         SelectObject(设备上下文, 旧刷);
         let _ = DeleteObject(画刷.into());

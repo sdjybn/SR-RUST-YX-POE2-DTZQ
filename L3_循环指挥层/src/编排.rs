@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use l1_tools::{建覆盖层, 挂到窗口, 清屏, 摘除, 贴位图, 写标签, 覆盖配置};
-use l2_logic::{建整图, 算跟随框, 算整图框};
+use l1_tools::{建覆盖层, 挂到窗口, 摘除, 清屏, 覆盖配置, 贴位图};
+use l2_logic::{建整图, 算整图框, 算跟随框};
 
 use crate::热键;
 
@@ -18,9 +18,6 @@ pub const 边缘色: u32 = 0x0066_FF99;
 /// 墙：透明（用户要求去掉深绿底子，只留可走区域）
 pub const 墙色: u32 = l2_logic::掩码::抠底品红;
 pub const 玩家色: u32 = 0x0022_2BFF;
-pub const 默认缩放: f64 = 4.0;
-pub const 缩放最小: f64 = 1.0;
-pub const 缩放最大: f64 = 80.0;
 pub const 偏移步长: i32 = 4;
 pub const 默认窗口类名: &str = "POE2_MAP_OVERLAY_DTZQ";
 const 读间隔毫秒: u64 = 250;
@@ -218,9 +215,15 @@ impl 视图参数 {
 
 pub fn 默认视图参数() -> 视图参数 {
     // 观察期方便直接看整图：DTZQ_起始模式=整图
-    let 起始整图 = std::env::var("DTZQ_起始模式").map(|v| v == "整图").unwrap_or(false);
+    let 起始整图 = std::env::var("DTZQ_起始模式")
+        .map(|v| v == "整图")
+        .unwrap_or(false);
     视图参数 {
-        模式: if 起始整图 { 视图模式::整图 } else { 视图模式::跟随玩家 },
+        模式: if 起始整图 {
+            视图模式::整图
+        } else {
+            视图模式::跟随玩家
+        },
         百分比: 默认百分比,
         偏移X: 0,
         偏移Y: 0,
@@ -245,30 +248,6 @@ pub struct 共享状态 {
 }
 
 impl 共享状态 {
-    /// 影响画面的全部输入做一次哈希，用来判断"这一帧要不要重画"
-    pub fn 签名(&self, 参数: 视图参数) -> u64 {
-        let mut 值: u64 = 1469598103934665603;
-        let mut 混 = |v: u64| {
-            值 ^= v;
-            值 = 值.wrapping_mul(1099511628211);
-        };
-        混(self.静态号);
-        混(self.已连接 as u64);
-        混(self.格宽 as u64);
-        混(self.格高 as u64);
-        混(self.玩家像素.map(|(x, y)| ((x as u64) << 32) | (y as u32) as u64).unwrap_or(0));
-        混(参数.模式 as u64);
-        混(参数.每格像素().to_bits());
-        混(参数.偏移X as u64);
-        混(参数.偏移Y as u64);
-        混(self.标记.len() as u64);
-        if let Some(第一个) = self.标记.first() {
-            混(第一个.格.0 as u64);
-            混(第一个.格.1 as u64);
-        }
-        值
-    }
-
     pub fn 新建() -> Self {
         Self {
             已连接: false,
@@ -303,8 +282,12 @@ pub fn 取锁<T>(锁: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 pub fn 一把读取(
-    进程号: u32, 上次静态号: u64, 上次图像: Option<Arc<l2_logic::整图掩码>>, 配色值: 配色,
-    上次标记: &[l1_tools::地图标记], 重读标记: bool
+    进程号: u32,
+    上次静态号: u64,
+    上次图像: Option<Arc<l2_logic::整图掩码>>,
+    配色值: 配色,
+    上次标记: &[l1_tools::地图标记],
+    重读标记: bool,
 ) -> Result<共享状态, String> {
     let 游戏 = l1_tools::连接进程(进程号)?;
     let 句柄 = 游戏.句柄();
@@ -359,29 +342,6 @@ pub fn 一把读取(
     })
 }
 
-
-fn 说明文字(状态: &共享状态, 参数: &视图参数) -> String {
-    if !状态.已连接 {
-        return format!("POE2 地图增强 | 未连接: {}", 状态.说明);
-    }
-    let 玩家 = match 状态.玩家格 {
-        Some((x, y)) => format!("玩家格({}, {})", x, y),
-        None => "玩家格未读到".to_string(),
-    };
-    format!(
-        "POE2 地图增强 | {} | 缩放 {:.0} 像素/格 | 偏移({}, {}) | {} | 格 {}x{} | 静态号 {:#x}",
-        参数.模式.名称(),
-        参数.每格像素(),
-        参数.偏移X,
-        参数.偏移Y,
-        玩家,
-        状态.格宽,
-        状态.格高,
-        状态.静态号
-    )
-}
-
-
 /// 把实体按当前变换落成小方块（只画在贴图框覆盖到的区域内）
 fn 画标记层(
     设备上下文: isize, 框: &l2_logic::贴图框, 状态: &共享状态, 参数: &视图参数
@@ -405,7 +365,8 @@ fn 画标记层(
                 None => continue,
             },
         };
-        if px < 框.源左 || px >= 框.源左 + 框.源宽 || py < 框.源上 || py >= 框.源上 + 框.源高 {
+        if px < 框.源左 || px >= 框.源左 + 框.源宽 || py < 框.源上 || py >= 框.源上 + 框.源高
+        {
             continue;
         }
         let dx = 框.目标左 + ((px - 框.源左) as f64 * 比例X) as i32;
@@ -449,7 +410,12 @@ fn 画标记层(
         if 上次.swap(画出, Ordering::Relaxed) != 画出 {
             l1_tools::诊断一行(format!(
                 "标记层 候选={} 画出={} 框源=({},{} {}x{})",
-                状态.标记.len(), 画出, 框.源左, 框.源上, 框.源宽, 框.源高
+                状态.标记.len(),
+                画出,
+                框.源左,
+                框.源上,
+                框.源宽,
+                框.源高
             ));
         }
     }
@@ -464,23 +430,28 @@ fn 绘制(
     清屏(设备上下文, 窗宽, 窗高);
     // 跟随玩家：贴地面用的等距投影（38.7°）；整图：上下翻转 + 逆时针 45°（技能口径）
     let 取图 = match 参数.模式 {
-        视图模式::跟随玩家 => 状态.图像.as_ref().map(|图| (图.宽, 图.高, 图.像素.as_slice())),
-        视图模式::整图 => 状态.整图.as_ref().map(|图| (图.宽, 图.高, 图.像素.as_slice())),
+        视图模式::跟随玩家 => 状态
+            .图像
+            .as_ref()
+            .map(|图| (图.宽, 图.高, 图.像素.as_slice())),
+        视图模式::整图 => 状态
+            .整图
+            .as_ref()
+            .map(|图| (图.宽, 图.高, 图.像素.as_slice())),
     };
     if let Some((图宽, 图高, 像素)) = 取图 {
         let 框 = match 参数.模式 {
             视图模式::跟随玩家 => 状态.玩家像素.and_then(|锚| {
-                算跟随框(
+                算跟随框(l2_logic::跟随请求 {
                     窗宽,
                     窗高,
                     图宽,
                     图高,
-                    锚,
-                    参数.每格像素(),
-                    参数.偏移X,
-                    参数.偏移Y,
-                    l2_logic::等距投影::每格像素 as f64,
-                )
+                    锚点: 锚,
+                    缩放: 参数.每格像素(),
+                    偏移: (参数.偏移X, 参数.偏移Y),
+                    源每格: l2_logic::等距投影::每格像素 as f64,
+                })
             }),
             视图模式::整图 => Some(算整图框(窗宽, 窗高, 图宽, 图高)),
         };
@@ -504,7 +475,11 @@ fn 绘制(
             if let Some((px, py)) = 玩家像素.filter(|_| 参数.图层.玩家) {
                 let 比例X = 框.目标宽 as f64 / 框.源宽.max(1) as f64;
                 let 比例Y = 框.目标高 as f64 / 框.源高.max(1) as f64;
-                if px >= 框.源左 && px < 框.源左 + 框.源宽 && py >= 框.源上 && py < 框.源上 + 框.源高 {
+                if px >= 框.源左
+                    && px < 框.源左 + 框.源宽
+                    && py >= 框.源上
+                    && py < 框.源上 + 框.源高
+                {
                     let dx = 框.目标左 + ((px - 框.源左) as f64 * 比例X) as i32;
                     let dy = 框.目标上 + ((py - 框.源上) as f64 * 比例Y) as i32;
                     let 臂 = (7.0 * 放大) as i32;
@@ -526,7 +501,6 @@ fn 绘制(
 /// 早期拆成「读取线程 + 绘制线程」时，两者会因为锁与重绘互相拖死，
 /// 表现为「启动后不出现、只有动一下缩放才刷新」。
 pub struct 覆盖服务 {
-    窗口句柄: isize,
     共享: Arc<Mutex<共享状态>>,
     参数: Arc<Mutex<视图参数>>,
     管理器: Arc<l1_tools::覆盖窗口管理器>,
@@ -536,7 +510,11 @@ pub struct 覆盖服务 {
 
 impl 覆盖服务 {
     pub fn 启动(
-        进程号: u32, 窗口句柄: isize, 窗口类名: &str, 透明度: u8, 软件窗口: isize
+        进程号: u32,
+        窗口句柄: isize,
+        窗口类名: &str,
+        透明度: u8,
+        软件窗口: isize,
     ) -> Result<Self, String> {
         let 共享 = Arc::new(Mutex::new(共享状态::新建()));
         let 参数 = Arc::new(Mutex::new(默认视图参数()));
@@ -597,11 +575,19 @@ impl 覆盖服务 {
             }
         });
         // 逐像素通道（每层独立透明度）默认开启：DTZQ_逐像素=0 可退回抠底色
-        let 用逐像素 = std::env::var("DTZQ_逐像素").map(|v| v != "0").unwrap_or(true);
+        let 用逐像素 = std::env::var("DTZQ_逐像素")
+            .map(|v| v != "0")
+            .unwrap_or(true);
         let 管理器 = if 用逐像素 {
-            Arc::new(建覆盖层(&覆盖配置::新建(窗口类名).设置逐像素(映射), 回调)?)
+            Arc::new(建覆盖层(
+                &覆盖配置::新建(窗口类名).设置逐像素(映射),
+                回调,
+            )?)
         } else {
-            Arc::new(建覆盖层(&覆盖配置::新建(窗口类名).设置Alpha(透明度), 回调)?)
+            Arc::new(建覆盖层(
+                &覆盖配置::新建(窗口类名).设置Alpha(透明度),
+                回调,
+            )?)
         };
         挂到窗口(&管理器, 窗口句柄);
         l1_tools::诊断一行("覆盖窗已挂到游戏窗口".to_string());
@@ -623,7 +609,6 @@ impl 覆盖服务 {
         });
 
         Ok(Self {
-            窗口句柄,
             共享,
             参数,
             管理器,
@@ -707,8 +692,13 @@ impl Drop for 覆盖服务 {
 
 /// 唯一的工作线程：热键 → 门控 → 读数据 → 重绘
 fn 服务工作线程(
-    共享: Arc<Mutex<共享状态>>, 参数: Arc<Mutex<视图参数>>, 管理器: Arc<l1_tools::覆盖窗口管理器>,
-    停止: Arc<AtomicBool>, 进程号: u32, 游戏窗口: isize, 软件窗口: isize
+    共享: Arc<Mutex<共享状态>>,
+    参数: Arc<Mutex<视图参数>>,
+    管理器: Arc<l1_tools::覆盖窗口管理器>,
+    停止: Arc<AtomicBool>,
+    进程号: u32,
+    游戏窗口: isize,
+    软件窗口: isize,
 ) {
     l1_tools::诊断一行("服务线程启动".to_string());
     let mut 沿 = 热键::键沿::新建();
@@ -719,13 +709,14 @@ fn 服务工作线程(
     let mut 上次读 = std::time::Instant::now() - Duration::from_secs(9);
     let mut 上次日志 = std::time::Instant::now();
     let mut 上次日志可见 = false;
-    let mut 轮次: u64 = 0;
     let 本进程 = l1_tools::本进程号();
     let mut 上次配色 = 配色::默认();
     // 挖空交给覆盖窗自己的线程执行（DTZQ_挖空=0 可关闭）
     let 启用挖空 = std::env::var("DTZQ_挖空").map(|v| v != "0").unwrap_or(true);
     // 自测用：不看前台，强制显示（仅为验证渲染通路）
-    let 忽略前台 = std::env::var("DTZQ_忽略前台").map(|v| v == "1").unwrap_or(false);
+    let 忽略前台 = std::env::var("DTZQ_忽略前台")
+        .map(|v| v == "1")
+        .unwrap_or(false);
     // 实体标记很贵（一次约 27ms），节流：750ms 一次，或玩家挪动超过 6 格
     let mut 上次标记: Vec<l1_tools::地图标记> = Vec::new();
     let mut 上次标记读 = std::time::Instant::now() - Duration::from_secs(9);
@@ -741,7 +732,6 @@ fn 服务工作线程(
     };
 
     while !停止.load(Ordering::Relaxed) {
-        轮次 += 1;
         let 结果 = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // 1) 热键
             {
@@ -755,7 +745,10 @@ fn 服务工作线程(
                 || 前台 == 游戏窗口
                 || (软件窗口 != 0 && 前台 == 软件窗口)
                 || 前台进程 == 本进程;
-            记一次(0, &format!("前台={前台:#x} 应显示={应显示} 当前可见={当前可见}"));
+            记一次(
+                0,
+                &format!("前台={前台:#x} 应显示={应显示} 当前可见={当前可见}"),
+            );
             if 应显示 != 当前可见 {
                 当前可见 = 应显示;
                 if 应显示 {
@@ -779,7 +772,8 @@ fn 服务工作线程(
                     上次矩形 = 新矩形;
                     矩形变化时刻 = std::time::Instant::now();
                 }
-                if 新矩形 != 挖空缓存 && 矩形变化时刻.elapsed() >= Duration::from_millis(250) {
+                if 新矩形 != 挖空缓存 && 矩形变化时刻.elapsed() >= Duration::from_millis(250)
+                {
                     挖空缓存 = 新矩形;
                     管理器.设置区域(新矩形);
                 }
@@ -804,12 +798,19 @@ fn 服务工作线程(
                 // 道路/墙体被关掉时等同透明（位图要重建）
                 let 图层 = 取锁(&参数).图层;
                 let 当前配色 = 配色 {
-                    道路: if 图层.道路 { 当前配色.道路 } else { l2_logic::掩码::抠底品红 },
-                    墙体: if 图层.墙体 { 当前配色.墙体 } else { l2_logic::掩码::抠底品红 },
+                    道路: if 图层.道路 {
+                        当前配色.道路
+                    } else {
+                        l2_logic::掩码::抠底品红
+                    },
+                    墙体: if 图层.墙体 {
+                        当前配色.墙体
+                    } else {
+                        l2_logic::掩码::抠底品红
+                    },
                     ..当前配色
                 };
-                let 换色 =
-                    当前配色.道路 != 上次配色.道路 || 当前配色.墙体 != 上次配色.墙体;
+                let 换色 = 当前配色.道路 != 上次配色.道路 || 当前配色.墙体 != 上次配色.墙体;
                 let 号 = if 换色 { 0 } else { 上次号 };
                 let 走远了 = match (当前格, 上次标记格) {
                     (Some(a), Some(b)) => (a.0 - b.0).abs() + (a.1 - b.1).abs() > 6,
@@ -818,12 +819,15 @@ fn 服务工作线程(
                 };
                 let 重读标记 = 走远了 || 上次标记读.elapsed() >= Duration::from_millis(750);
                 记一次(4, "读数据前");
-                match 一把读取(进程号, 号, 上次图.clone(), 当前配色, &上次标记, 重读标记) {
+                match 一把读取(进程号, 号, 上次图.clone(), 当前配色, &上次标记, 重读标记)
+                {
                     Ok(mut 新) => {
                         {
                             let 活 = 新.标记.iter().filter(|m| m.存活).count();
                             let 尸 = 新.标记.len() - 活;
-                            let 分类 = |类: l1_tools::实体类| 新.标记.iter().filter(|m| m.类 == 类).count();
+                            let 分类 = |类: l1_tools::实体类| {
+                                新.标记.iter().filter(|m| m.类 == 类).count()
+                            };
                             l1_tools::诊断一行(format!(
                                 "标记 总={} 活={} 尸={} 玩家像素={:?} 玩家格={:?} 怪={} 稀={} 传={} 箱={} 其他={}",
                                 新.标记.len(), 活, 尸, 新.玩家像素, 新.玩家格,
@@ -872,11 +876,13 @@ fn 服务工作线程(
         if 结果.is_err() {
             l1_tools::诊断一行("服务线程单帧 panic，已跳过本轮".to_string());
         }
-        let _ = 轮次;
         if 当前可见 != 上次日志可见 {
             上次日志可见 = 当前可见;
             上次日志 = std::time::Instant::now();
-            l1_tools::诊断一行(format!("可见切换为 {当前可见} 前台={:#x}", l1_tools::前台窗口()));
+            l1_tools::诊断一行(format!(
+                "可见切换为 {当前可见} 前台={:#x}",
+                l1_tools::前台窗口()
+            ));
         } else if 上次日志.elapsed().as_secs() >= 30 {
             上次日志 = std::time::Instant::now();
             l1_tools::诊断一行(format!("心跳 应显示={当前可见}"));
@@ -886,13 +892,12 @@ fn 服务工作线程(
     l1_tools::诊断一行("服务线程退出".to_string());
 }
 
-
 /// 命令行入口（开发自测用）：绑第一个客户端 + 它的窗口，直接跑
 pub fn 运行(窗口类名: &str) -> Result<(), String> {
     let 游戏 = l1_tools::查找游戏进程()?;
     println!("游戏进程 pid={}", 游戏.进程ID());
-    let 窗口句柄 = l1_tools::找游戏主窗口(游戏.进程ID())
-        .ok_or_else(|| "没找到游戏主窗口".to_string())?;
+    let 窗口句柄 =
+        l1_tools::找游戏主窗口(游戏.进程ID()).ok_or_else(|| "没找到游戏主窗口".to_string())?;
     println!("游戏窗口句柄={窗口句柄:#x}");
     println!("热键: PageUp/PageDown 缩放 | 方向键 锚点微调 | Home 复位 | Ctrl+Tab 整图对照");
 

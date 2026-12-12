@@ -50,14 +50,18 @@ pub fn 找游戏主窗口(进程号: u32) -> Option<isize> {
         windows::core::BOOL(1)
     }
 
-    let mut 载体 = 载体 { 进程号, 结果: 0 };
+    let mut 载体 = 载体 {
+        进程号, 结果: 0
+    };
     unsafe {
         let _ = EnumWindows(Some(回调), LPARAM(&mut 载体 as *mut 载体 as isize));
     }
     (载体.结果 != 0).then_some(载体.结果)
 }
 
-pub fn 客户区矩形(窗口句柄: isize) -> Option<dicengku::覆盖层::覆盖窗口::覆盖矩形> {
+pub fn 客户区矩形(
+    窗口句柄: isize
+) -> Option<dicengku::覆盖层::覆盖窗口::覆盖矩形> {
     dicengku::窗口::获取客户区矩形(窗口句柄)
         .ok()
         .map(|r| dicengku::覆盖层::覆盖窗口::覆盖矩形::新建(r.左, r.上, r.右, r.下))
@@ -96,10 +100,12 @@ pub fn 诊断区域(句柄: isize) -> String {
             return 出;
         }
     };
-    let 宽 = poe_current::内存读::读值::<i32>(句柄值, 区域 + poe_current::偏移表::区域_地形宽())
-        .unwrap_or(0);
-    let 高 = poe_current::内存读::读值::<i32>(句柄值, 区域 + poe_current::偏移表::区域_地形高())
-        .unwrap_or(0);
+    let 宽 =
+        poe_current::内存读::读值::<i32>(句柄值, 区域 + poe_current::偏移表::区域_地形宽())
+            .unwrap_or(0);
+    let 高 =
+        poe_current::内存读::读值::<i32>(句柄值, 区域 + poe_current::偏移表::区域_地形高())
+            .unwrap_or(0);
     let 层偏 = poe_current::偏移表::区域_可走层();
     let 层起 = poe_current::ui树::u64at(句柄值, 区域 + 层偏);
     let 层止 = poe_current::ui树::u64at(句柄值, 区域 + 层偏 + 8);
@@ -177,7 +183,9 @@ pub fn 连接进程(进程号: u32) -> Result<游戏连接, String> {
 }
 
 pub fn 窗口是否有效(句柄: isize) -> bool {
-    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(句柄 as *mut _))).as_bool() }
+    unsafe {
+        windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(HWND(句柄 as *mut _))).as_bool()
+    }
 }
 /// 当前前台窗口是不是目标窗口（只在目标程序置顶/激活时才画）
 pub fn 是前台(窗口句柄: isize) -> bool {
@@ -219,9 +227,18 @@ fn 是事件类(分类: &str, 元数据: &str) -> bool {
     matches!(
         分类,
         "Expedition" | "Ritual" | "Breach" | "Monolith" | "Shrine" | "AbyssChest"
-    ) || ["Ritual", "Breach", "Expedition", "Strongbox", "Shrine", "Trial", "Ultimatum", "Monolith"]
-        .iter()
-        .any(|针| 元数据.contains(针))
+    ) || [
+        "Ritual",
+        "Breach",
+        "Expedition",
+        "Strongbox",
+        "Shrine",
+        "Trial",
+        "Ultimatum",
+        "Monolith",
+    ]
+    .iter()
+    .any(|针| 元数据.contains(针))
 }
 
 /// ObjectMagicProperties 里词缀向量的条数（+0x20 begin / +0x28 end）
@@ -269,7 +286,10 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
     if 分类 == "Monster" {
         return Some(实体类::怪物);
     }
-    if matches!(分类, "QuestObject" | "Checkpoint" | "Well" | "TerrainObject") {
+    if matches!(
+        分类,
+        "QuestObject" | "Checkpoint" | "Well" | "TerrainObject"
+    ) {
         return Some(实体类::其他);
     }
     None
@@ -277,7 +297,9 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
 
 /// 读当前区域里值得标在地图上的实体，坐标已换算成格
 pub fn 读地图标记(
-    句柄: isize, 地形: &poe_current::游戏世界::地形, 玩家: Option<(f32, f32, f32)>
+    句柄: isize,
+    地形: &poe_current::游戏世界::地形,
+    玩家: Option<(f32, f32, f32)>,
 ) -> Vec<地图标记> {
     let 实体们 = match poe_current::游戏世界::读实体表(句柄, false) {
         Ok(v) => v,
@@ -289,7 +311,9 @@ pub fn 读地图标记(
     // 实体表里同一只怪可能出现多条（同坐标同元数据），按「格 + 元数据」去重
     let mut 已见: std::collections::HashSet<(i64, i64, String)> = std::collections::HashSet::new();
     for 实体 in 实体们 {
-        let Some((wx, wy, _)) = 实体.世界 else { continue };
+        let Some((wx, wy, _)) = 实体.世界 else {
+            continue;
+        };
         let 格 = 地形.格位(wx, wy);
         if !已见.insert((格.0, 格.1, 实体.元数据.clone())) {
             continue;
@@ -305,7 +329,9 @@ pub fn 读地图标记(
         if !近 {
             continue;
         }
-        let Some(mut 类) = 归类(实体.分类, &实体.元数据) else { continue };
+        let Some(mut 类) = 归类(实体.分类, &实体.元数据) else {
+            continue;
+        };
         // 怪物：用词缀条数判稀有度，再看生命判死活
         let mut 存活 = true;
         if matches!(类, 实体类::怪物) {
@@ -314,7 +340,8 @@ pub fn 读地图标记(
                 1 => 类 = 实体类::稀有,
                 _ => {}
             }
-            if let Some(生命) = poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址) {
+            if let Some(生命) = poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址)
+            {
                 存活 = 生命.生命当前 > 0;
             }
         }
@@ -323,9 +350,11 @@ pub fn 读地图标记(
     出
 }
 /// 取某个窗口相对另一个窗口客户区的矩形（左, 上, 右, 下）；拿不到返回 None
-pub fn 相对客户区矩形(目标窗口: isize, 基准窗口: isize) -> Option<(i32, i32, i32, i32)> {
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+pub fn 相对客户区矩形(
+    目标窗口: isize, 基准窗口: isize
+) -> Option<(i32, i32, i32, i32)> {
     use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
     unsafe {
         let 目标 = HWND(目标窗口 as *mut _);
         let 基准 = HWND(基准窗口 as *mut _);
@@ -346,7 +375,8 @@ pub fn 前台进程号() -> u32 {
     unsafe {
         let 前台 = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
         let mut pid = 0u32;
-        let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(前台, Some(&mut pid));
+        let _ =
+            windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(前台, Some(&mut pid));
         pid
     }
 }

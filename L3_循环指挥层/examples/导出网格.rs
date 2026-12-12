@@ -4,7 +4,9 @@
 #![allow(non_snake_case)]
 
 fn main() {
-    let 目录 = std::env::args().nth(1).unwrap_or_else(|| "导出".to_string());
+    let 目录 = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "导出".to_string());
     let 游戏 = match l1_tools::查找游戏进程() {
         Ok(g) => g,
         Err(e) => {

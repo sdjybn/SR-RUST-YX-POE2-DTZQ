@@ -1,6 +1,8 @@
 #![allow(non_snake_case)]
 
-use crate::编排::{视图参数, 视图模式, 偏移步长, 缩放最大, 缩放最小, 默认缩放};
+use crate::编排::{
+    偏移步长, 最大百分比, 最小百分比, 视图参数, 视图模式, 默认百分比
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, VK_CONTROL, VK_DOWN, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_TAB,
     VK_UP,
@@ -44,10 +46,10 @@ fn 边沿(旧: &mut bool, 当前: bool) -> bool {
 
 pub fn 处理(沿: &mut 键沿, 参: &mut 视图参数) {
     if 边沿(&mut 沿.加, 按下(VK_PRIOR.0)) {
-        参.百分比 = (参.百分比 * 1.15).min(crate::编排::最大百分比);
+        参.百分比 = (参.百分比 * 1.15).min(最大百分比);
     }
     if 边沿(&mut 沿.减, 按下(VK_NEXT.0)) {
-        参.百分比 = (参.百分比 / 1.15).max(crate::编排::最小百分比);
+        参.百分比 = (参.百分比 / 1.15).max(最小百分比);
     }
     if 边沿(&mut 沿.上, 按下(VK_UP.0)) {
         参.偏移Y -= 偏移步长;
@@ -62,7 +64,7 @@ pub fn 处理(沿: &mut 键沿, 参: &mut 视图参数) {
         参.偏移X += 偏移步长;
     }
     if 边沿(&mut 沿.复位, 按下(VK_HOME.0)) {
-        参.百分比 = 100.0;
+        参.百分比 = 默认百分比;
         参.偏移X = 0;
         参.偏移Y = 0;
     }

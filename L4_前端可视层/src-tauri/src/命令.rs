@@ -3,7 +3,6 @@
 use serde::Serialize;
 use tauri::State;
 
-
 use crate::状态::{应用状态, 目标窗口};
 
 #[derive(Serialize, Clone)]
@@ -46,7 +45,9 @@ pub fn 读取目标窗口(状态: State<应用状态>) -> Option<目标窗口> {
 }
 
 #[tauri::command]
-pub fn 设置目标窗口(状态: State<应用状态>, 窗口句柄: isize) -> Result<目标窗口, String> {
+pub fn 设置目标窗口(
+    状态: State<应用状态>, 窗口句柄: isize
+) -> Result<目标窗口, String> {
     let 条目 = l1_tools::列举窗口()
         .into_iter()
         .find(|条目| 条目.hwnd == 窗口句柄)
@@ -62,7 +63,9 @@ pub fn 设置目标窗口(状态: State<应用状态>, 窗口句柄: isize) -> R
 }
 
 #[tauri::command]
-pub fn 启动覆盖层(状态: State<应用状态>, 窗口: tauri::WebviewWindow) -> Result<(), String> {
+pub fn 启动覆盖层(
+    状态: State<应用状态>, 窗口: tauri::WebviewWindow
+) -> Result<(), String> {
     if 状态.覆盖在跑() {
         return Ok(());
     }
@@ -237,7 +240,9 @@ pub fn 设置缩放(状态: State<应用状态>, level: f64) -> Result<(), Strin
 /// 调覆盖层整体透明度（0~255）。窗口在跑就立刻生效，没跑就记下来，下次启动用
 #[tauri::command]
 pub fn 设置透明度(状态: State<应用状态>, alpha: u8) -> Result<(), String> {
-    状态.透明度.store(alpha, std::sync::atomic::Ordering::Relaxed);
+    状态
+        .透明度
+        .store(alpha, std::sync::atomic::Ordering::Relaxed);
     let mut 已应用 = false;
     if let Ok(服务) = 状态.服务.lock() {
         if let Some(服务) = 服务.as_ref() {
@@ -252,10 +257,16 @@ pub fn 设置透明度(状态: State<应用状态>, alpha: u8) -> Result<(), Str
 /// 简单落地日志（排查 IPC/生效问题用）
 fn 记一行(文本: String) {
     use std::io::Write;
-    let Some(基) = std::env::var("APPDATA").ok() else { return };
+    let Some(基) = std::env::var("APPDATA").ok() else {
+        return;
+    };
     let 路径 = format!("{基}\\dtzq\\界面命令.log");
     let _ = std::fs::create_dir_all(format!("{基}\\dtzq"));
-    if let Ok(mut 文件) = std::fs::OpenOptions::new().create(true).append(true).open(路径) {
+    if let Ok(mut 文件) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(路径)
+    {
         let _ = writeln!(文件, "{文本}");
     }
 }

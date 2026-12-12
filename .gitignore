@@ -1,36 +1,42 @@
+# 构建产物
 target/
 node_modules/
 dist/
 .vite/
+L4_前端可视层/src-tauri/gen/
 
+# 运行/调试落地物（统一进 logs/，不再散在根目录）
 *.log
-*.local
+*.err
+*.out
+logs/
+.dbg/
+地形导出/
+本地测试/
+错误报告/
+运行日志/
+cli.out
+cli.err
 
-.DS_Store
-Thumbs.db
-
-.vscode/
+# 打包（由发布流程生成）
 程序打包/
 L6_打包完成位置/*
 !L6_打包完成位置/.gitkeep
 
-.dbg/
+# 本地/工具
+*.local
+.DS_Store
+Thumbs.db
+.vscode/
+.hermes/
 debug-*.md
 push_log.txt
-.hermes/
-
-错误报告/
-运行日志/
 会话.json
 心跳.json
 心跳明细.csv
-地形导出/
-本地测试/
 L5_开发调试层/*.png
+
+# 历史遗留（本仓为 Rust/TS，无 Python）
 __pycache__/
 L5_开发调试层/__pycache__/
-
-cli.out
-cli.err
 head_overlay.rs
-*.log

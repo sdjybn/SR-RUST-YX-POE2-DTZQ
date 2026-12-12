@@ -1,5 +1,5 @@
-//! 真机自检：不建窗口，只把数据面链路和掩码尺寸打出来
-//! cargo run --release --example 地形自检
+//! 真机自检：不建窗口，只把数据面链路与掩码尺寸/内存打出来
+//! cargo run --offline --example 地形自检
 
 #![allow(non_snake_case)]
 
@@ -20,7 +20,13 @@ fn main() {
         Some(h) => {
             println!("游戏窗口句柄={h:#x}");
             match l1_tools::客户区矩形(h) {
-                Some(r) => println!("客户区 {:+}x{:+} @ ({:+}, {:+})", r.宽度(), r.高度(), r.left, r.top),
+                Some(r) => println!(
+                    "客户区 {:+}x{:+} @ ({:+}, {:+})",
+                    r.宽度(),
+                    r.高度(),
+                    r.left,
+                    r.top
+                ),
                 None => println!("客户区读取失败"),
             }
         }
@@ -48,8 +54,9 @@ fn main() {
         读耗时.as_secs_f64() * 1000.0
     );
 
+    // 与生产路径一致：走 建整图（45°，每格 4 像素）
     let 建开始 = Instant::now();
-    let 图 = l2_logic::建掩码(
+    let 图 = l2_logic::建整图(
         地形.格宽,
         地形.格高,
         |x, y| 地形.可走值(x, y) == Some(0),
@@ -57,17 +64,21 @@ fn main() {
         l3_command::编排::边缘色,
         l3_command::编排::墙色,
     );
+    let 像素数 = 图.宽 as u64 * 图.高 as u64;
+    let 字节 = 像素数 * 4;
     println!(
-        "掩码 {}x{} | 建图耗时 {:.1} ms",
-        图.宽(),
-        图.高(),
+        "整图 {}x{} | {:.1} M 像素 | 位图 {:.1} MB | 建图耗时 {:.1} ms",
+        图.宽,
+        图.高,
+        像素数 as f64 / 1e6,
+        字节 as f64 / 1e6,
         建开始.elapsed().as_secs_f64() * 1000.0
     );
 
     match l1_tools::读玩家格(游戏.句柄(), &地形) {
         Ok((gx, gy)) => {
-            let (px, py) = 图.投影.像素(gx as f64, gy as f64);
-            println!("玩家格 ({gx}, {gy}) -> 掩码像素 ({px}, {py})");
+            let (px, py) = 图.投影.像素(gx, gy);
+            println!("玩家格 ({gx}, {gy}) -> 整图像素 ({px}, {py})");
         }
         Err(e) => println!("读玩家失败: {e}"),
     }

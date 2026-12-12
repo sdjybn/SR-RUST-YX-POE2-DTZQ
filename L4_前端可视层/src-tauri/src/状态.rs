@@ -75,10 +75,7 @@ impl 应用状态 {
     }
 
     pub fn 覆盖在跑(&self) -> bool {
-        self.服务
-            .lock()
-            .map(|g| g.is_some())
-            .unwrap_or(false)
+        self.服务.lock().map(|g| g.is_some()).unwrap_or(false)
     }
 }
 
