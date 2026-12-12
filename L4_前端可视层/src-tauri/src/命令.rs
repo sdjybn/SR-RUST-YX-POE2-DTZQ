@@ -68,6 +68,7 @@ fn 下发配置(状态: &应用状态, 服务: &l3_command::覆盖服务) {
     服务.设置图层(*取锁(&状态.图层));
     服务.设置百分比(*取锁(&状态.百分比));
     服务.设置透明度表(*取锁(&状态.透明度表));
+    服务.设置纵向压缩(*取锁(&状态.纵向压缩));
 }
 
 #[tauri::command]
@@ -126,6 +127,17 @@ pub fn 设置图层(
 }
 
 /// 缩放百分比：区间与默认值都取 L3 的常量，界面滑杆区间不再另写一套
+/// 纵向压缩比：1.0 = 不压缩（看起来纵向拉长）。实机调到「看着正」即可。
+#[tauri::command]
+pub fn 设置纵向压缩(状态: State<应用状态>, 压缩: f64) -> Result<(), String> {
+    let 值 = 压缩.clamp(0.20, 1.50);
+    *取锁(&状态.纵向压缩) = 值;
+    if let Some(服务) = 取锁(&状态.服务).as_ref() {
+        服务.设置纵向压缩(值);
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn 设置百分比(状态: State<应用状态>, percent: f64) -> Result<(), String> {
     let 值 = percent.clamp(l3_command::最小百分比, l3_command::最大百分比);
@@ -144,6 +156,32 @@ pub fn 设置配色(状态: State<应用状态>, 颜色: l3_command::配色) -> 
         服务.设置配色(颜色);
     }
     Ok(())
+}
+
+/// 界面初值：全部取自 L3 默认值。前端不再硬编码一份，避免两边漂移
+/// （此前 TS 里写死 #404040/道路填充开/透明度 110，会把 Rust 的新默认值覆盖掉）。
+#[derive(Serialize, Clone)]
+pub struct 默认配置 {
+    pub 配色: l3_command::配色,
+    pub 图层: l3_command::图层开关,
+    pub 透明度表: l3_command::图层透明度,
+    pub 百分比: f64,
+    pub 最小百分比: f64,
+    pub 最大百分比: f64,
+    pub 纵向压缩: f64,
+}
+
+#[tauri::command]
+pub fn 读取默认配置() -> 默认配置 {
+    默认配置 {
+        配色: l3_command::配色::默认(),
+        图层: l3_command::图层开关::默认(),
+        透明度表: l3_command::图层透明度::默认(),
+        百分比: l3_command::默认百分比,
+        最小百分比: l3_command::最小百分比,
+        最大百分比: l3_command::最大百分比,
+        纵向压缩: l3_command::默认纵向压缩,
+    }
 }
 
 #[tauri::command]
@@ -179,11 +217,13 @@ pub fn 读取覆盖状态(状态: State<应用状态>) -> 覆盖状态 {
 pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         列举窗口,
+        读取默认配置,
         设置目标窗口,
         启动覆盖层,
         停止覆盖层,
         设置配色,
         设置百分比,
+        设置纵向压缩,
         设置图层,
         设置透明度表,
         读取覆盖状态

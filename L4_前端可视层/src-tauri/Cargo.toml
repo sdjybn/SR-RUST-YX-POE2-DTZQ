@@ -8,6 +8,12 @@ description = "POE2 地图增强"
 name = "poe2_dtzq_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+# 生产构建必须带：没有它，即使 `cargo build --release` 也会去连 build.devUrl，
+# 打出来的是个「壳」——实机踩到：程序启动后连 127.0.0.1:1422，dev 服务器一崩就白屏。
+# `npm run tauri build` / `tauri dev` 会自动处理这个 feature。
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

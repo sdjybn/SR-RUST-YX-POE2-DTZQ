@@ -4,8 +4,8 @@ use crate::编排::{
     偏移步长, 最大百分比, 最小百分比, 视图参数, 视图模式, 默认百分比
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, VK_CONTROL, VK_DOWN, VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RIGHT, VK_TAB,
-    VK_UP,
+    GetAsyncKeyState, VK_CONTROL, VK_DOWN, VK_HOME, VK_LBUTTON, VK_LEFT, VK_NEXT, VK_PRIOR,
+    VK_RIGHT, VK_TAB, VK_UP,
 };
 
 pub struct 键沿 {
@@ -32,6 +32,11 @@ impl 键沿 {
             切换: false,
         }
     }
+}
+
+/// 鼠标左键是否按着（用来判定「正在拖动软件窗口」，只看本地键状态，不碰目标窗口）
+pub fn 左键按下() -> bool {
+    按下(VK_LBUTTON.0)
 }
 
 fn 按下(键: u16) -> bool {

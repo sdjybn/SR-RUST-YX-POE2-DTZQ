@@ -10,6 +10,17 @@ export interface 目标窗口 {
   hwnd: number;
 }
 
+/// 后端下发的默认配置（唯一真源在 Rust；这里的常量只是首帧兜底）
+export interface 默认配置 {
+  配色: 颜色组;
+  图层: 图层组;
+  透明度表: 透明度组;
+  百分比: number;
+  最小百分比: number;
+  最大百分比: number;
+  纵向压缩: number;
+}
+
 export interface 覆盖状态 {
   运行中: boolean;
   已连接: boolean;
@@ -34,7 +45,7 @@ export interface 颜色组 {
 
 export const 默认颜色: 颜色组 = {
   道路: "#b0b0b0",
-  墙体: "#404040",
+  墙体: "#66ff99",
   玩家: "#66ff33",
   怪物: "#ff4040",
   稀有: "#ff8c1a",
@@ -57,8 +68,8 @@ export interface 透明度组 {
 }
 
 export const 默认透明度: 透明度组 = {
-  道路: 110,
-  墙体: 255,
+  道路: 90,
+  墙体: 200,
   玩家: 255,
   怪物: 255,
   稀有: 255,
@@ -80,7 +91,7 @@ export interface 图层组 {
 }
 
 export const 默认图层: 图层组 = {
-  道路: true,
+  道路: false,
   墙体: true,
   玩家: true,
   怪物: true,

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { 自绘标题栏 } from "./自绘标题栏";
 import { 选择目标窗口 } from "./选择目标窗口";
-import type { 覆盖状态, 颜色组, 图层组, 透明度组 } from "../工具/类型";
+import type { 覆盖状态, 默认配置, 颜色组, 图层组, 透明度组 } from "../工具/类型";
 import { 默认颜色, 默认图层, 默认透明度 } from "../工具/类型";
 
 type 行键 = keyof 图层组;
@@ -28,7 +28,10 @@ export function 应用壳() {
   const [颜色, set颜色] = useState<颜色组>(默认颜色);
   const [图层, set图层] = useState<图层组>(默认图层);
   const [透明度, set透明度] = useState<透明度组>(默认透明度);
-  const [百分比, set百分比] = useState(20);
+  const [百分比, set百分比] = useState(100);
+  const [范围, set范围] = useState<[number, number]>([30, 250]);
+  // 纵向压缩比：1.0 = 不压缩（看着纵向拉长）；实机可调
+  const [纵向压缩, set纵向压缩] = useState(0.625);
 
   const 拉一次 = useCallback(async () => {
     try {
@@ -38,12 +41,26 @@ export function 应用壳() {
     }
   }, []);
 
-  // 启动时把界面上这套配置推给后端：界面显示的就是实际渲染的（单一真源）
+  // 初值一律问后端要（Rust 是唯一真源）；拿到后回推，保证界面显示=实际渲染
   useEffect(() => {
-    void invoke("设置配色", { 颜色: 默认颜色 }).catch(() => {});
-    void invoke("设置图层", { 图层: 默认图层 }).catch(() => {});
-    void invoke("设置透明度表", { 表: 默认透明度 }).catch(() => {});
-    void invoke("设置百分比", { percent: 20 }).catch(() => {});
+    void (async () => {
+      try {
+        const 默认 = await invoke<默认配置>("读取默认配置");
+        set颜色(默认.配色);
+        set图层(默认.图层);
+        set透明度(默认.透明度表);
+        set百分比(默认.百分比);
+        set范围([默认.最小百分比, 默认.最大百分比]);
+        set纵向压缩(默认.纵向压缩);
+        void invoke("设置配色", { 颜色: 默认.配色 }).catch(() => {});
+        void invoke("设置图层", { 图层: 默认.图层 }).catch(() => {});
+        void invoke("设置透明度表", { 表: 默认.透明度表 }).catch(() => {});
+        void invoke("设置百分比", { percent: 默认.百分比 }).catch(() => {});
+        void invoke("设置纵向压缩", { 压缩: 默认.纵向压缩 }).catch(() => {});
+      } catch {
+        /* 后端未就绪：保留首帧兜底值 */
+      }
+    })();
   }, []);
 
   useEffect(() => {
@@ -82,6 +99,15 @@ export function 应用壳() {
     set百分比(值);
     try {
       await invoke("设置百分比", { percent: 值 });
+    } catch (错误) {
+      toast.error(String(错误));
+    }
+  };
+
+  const 调纵向 = async (值: number) => {
+    set纵向压缩(值);
+    try {
+      await invoke("设置纵向压缩", { 压缩: 值 });
     } catch (错误) {
       toast.error(String(错误));
     }
@@ -200,11 +226,24 @@ export function 应用壳() {
           <input
             type="range"
             className="opacity-range"
-            min={10}
-            max={300}
+            min={范围[0]}
+            max={范围[1]}
             step={5}
             value={百分比}
             onChange={(事件) => void 调百分比(Number(事件.target.value))}
+          />
+          <div className="panel-head" style={{ marginTop: 8 }}>
+            <span className="panel-title">纵向比例</span>
+            <span className="panel-hint">{(纵向压缩 * 100).toFixed(0)}%</span>
+          </div>
+          <input
+            type="range"
+            className="opacity-range"
+            min={40}
+            max={100}
+            step={1}
+            value={Math.round(纵向压缩 * 100)}
+            onChange={(事件) => void 调纵向(Number(事件.target.value) / 100)}
           />
           <div className="kv-line">
             <span>玩家格</span>
