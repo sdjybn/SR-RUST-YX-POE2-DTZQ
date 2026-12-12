@@ -1,16 +1,12 @@
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
 use std::sync::Arc;
 
 use dicengku::覆盖层::覆盖窗口::{
     覆盖窗口管理器, 覆盖窗口配置, 覆盖目标, 矩形口径, 绘制回调, 透明模式,
 };
 use windows::Win32::Foundation::{COLORREF, RECT};
-use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, FillRect, SetStretchBltMode, StretchDIBits, BITMAPINFO,
-    BITMAPINFOHEADER, BI_RGB, COLORONCOLOR, DIB_RGB_COLORS, HDC, SRCCOPY,
-};
+use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, HDC};
 
 /// 覆盖层透明方式：抠底 + 窗口级 alpha（位图背景用同一品红即镂空）
 pub const 抠底品红: u32 = 0x00FF_00FF;
@@ -57,6 +53,16 @@ fn 客户区矩形(窗口句柄: isize) -> Option<dicengku::覆盖层::覆盖窗
 
 /// 把 32 位位图的一块（源）放大/平移到窗口的某处（目标）
 /// 源、目标都用 (左, 上, 宽, 高)
+pub fn 诊断写(文本: String) {
+    use std::io::Write;
+    let 路径 = std::env::var("APPDATA")
+        .map(|基| format!("{基}\\dtzq\\诊断.log"))
+        .unwrap_or_else(|_| "诊断.log".to_string());
+    if let Ok(mut 文件) = std::fs::OpenOptions::new().create(true).append(true).open(路径) {
+        let _ = writeln!(文件, "{文本}");
+    }
+}
+
 pub fn 贴位图(
     设备上下文: isize, 图宽: i32, 图高: i32, 像素: &[u32], 源: (i32, i32, i32, i32),
     目标: (i32, i32, i32, i32)
@@ -66,39 +72,68 @@ pub fn 贴位图(
     if 图宽 <= 0 || 图高 <= 0 || 源宽 <= 0 || 源高 <= 0 || 目标宽 <= 0 || 目标高 <= 0 {
         return;
     }
-    let 信息 = BITMAPINFO {
-        bmiHeader: BITMAPINFOHEADER {
-            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: 图宽,
-            biHeight: -图高,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: BI_RGB.0,
-            ..Default::default()
-        },
-        ..Default::default()
+    use windows::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, StretchBlt,
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, SRCCOPY,
     };
     let 设备上下文 = HDC(设备上下文 as *mut _);
     unsafe {
-        SetStretchBltMode(设备上下文, COLORONCOLOR);
-        let 行数 = StretchDIBits(
+        let 信息 = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: 图宽,
+                biHeight: -图高,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut 位: *mut core::ffi::c_void = core::ptr::null_mut();
+        let 段 = match CreateDIBSection(Some(设备上下文), &信息, DIB_RGB_COLORS, &mut 位, None, 0) {
+            Ok(段) => 段,
+            Err(错误) => {
+                诊断写(format!("CreateDIBSection 失败 {错误:?}"));
+                return;
+            }
+        };
+        if 位.is_null() {
+            诊断写("CreateDIBSection 返回空指针".to_string());
+            let _ = DeleteObject(段.into());
+            return;
+        }
+        // 拷像素到 DIB 段（同一布局：BGRA u32）
+        let 总 = (图宽 as usize) * (图高 as usize);
+        core::ptr::copy_nonoverlapping(像素.as_ptr(), 位 as *mut u32, 总.min(像素.len()));
+
+        let 内存DC = CreateCompatibleDC(Some(设备上下文));
+        if 内存DC.is_invalid() {
+            诊断写("CreateCompatibleDC 失败".to_string());
+            let _ = DeleteObject(段.into());
+            return;
+        }
+        let 旧位图 = SelectObject(内存DC, 段.into());
+        let 结果 = StretchBlt(
             设备上下文,
             目标左,
             目标上,
             目标宽,
             目标高,
+            Some(内存DC),
             源左,
             源上,
             源宽,
             源高,
-            Some(像素.as_ptr() as *const c_void),
-            &信息,
-            DIB_RGB_COLORS,
             SRCCOPY,
         );
-        if 行数 == 0 {
-            log::warn!("StretchDIBits 返回 0 行");
+        if !结果.as_bool() {
+            let 错误码 = windows::Win32::Foundation::GetLastError();
+            诊断写(format!("StretchBlt 失败 {错误码:?}"));
         }
+        SelectObject(内存DC, 旧位图);
+        let _ = DeleteDC(内存DC);
+        let _ = DeleteObject(段.into());
     }
 }
 
@@ -147,4 +182,23 @@ pub fn 写标签(
         文字色,
         Some(背景色),
     );
+}
+/// 填一个实心矩形（覆盖层用位图之外的第二条画法，便于对照排查）
+pub fn 填充矩形(设备上下文: isize, 左: i32, 上: i32, 右: i32, 下: i32, 颜色: u32) {
+    if 右 <= 左 || 下 <= 上 {
+        return;
+    }
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画刷 = CreateSolidBrush(COLORREF(颜色));
+        if 画刷.is_invalid() {
+            return;
+        }
+        let _ = FillRect(
+            设备上下文,
+            &RECT { left: 左, top: 上, right: 右, bottom: 下 },
+            画刷,
+        );
+        let _ = DeleteObject(画刷.into());
+    }
 }
