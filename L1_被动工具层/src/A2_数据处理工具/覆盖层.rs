@@ -8,7 +8,7 @@ use dicengku::覆盖层::覆盖窗口::{
 use windows::Win32::Foundation::{COLORREF, RECT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DeleteDC, DeleteObject,
-    FillRect, SelectObject, HBITMAP, HDC, HGDIOBJ, SRCCOPY,
+    FillRect, SelectObject, SetStretchBltMode, HBITMAP, HDC, HGDIOBJ, COLORONCOLOR, SRCCOPY,
 };
 
 /// 覆盖层透明方式：抠底 + 窗口级 alpha（位图背景用同一品红即镂空）
@@ -168,6 +168,9 @@ pub fn 贴位图(
             let _ = DeleteObject(段.into());
             return;
         }
+        // 缩放时用最近邻：默认的 BLACKONWHITE 会把相邻像素混色，
+        // 混出来的中间色不对应任何图层，逐像素映射会把它当成杂色透出来。
+        SetStretchBltMode(设备上下文, COLORONCOLOR);
         let 旧位图 = SelectObject(内存DC, 段.into());
         let _ = StretchBlt(
             设备上下文,
