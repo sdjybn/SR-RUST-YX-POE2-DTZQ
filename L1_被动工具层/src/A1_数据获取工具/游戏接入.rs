@@ -370,6 +370,24 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
     None
 }
 
+/// 区域自报的实体数量（醒着, 睡眠）。用来核对 读实体表 有没有被遍历上限截断。
+pub fn 读实体自报数(句柄: isize) -> Option<(u32, u32)> {
+    let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
+    let 实例 = poe_current::游戏世界::找区域实例(句柄).ok()?;
+    let 列表基 = 实例 + poe_current::偏移表::区域_实体列表();
+    let 醒着 = poe_current::内存读::读值::<u32>(
+        句柄值,
+        列表基 + poe_current::偏移表::实体表_醒着数(),
+    )
+    .unwrap_or(0);
+    let 睡眠 = poe_current::内存读::读值::<u32>(
+        句柄值,
+        列表基 + poe_current::偏移表::实体表_睡眠数(),
+    )
+    .unwrap_or(0);
+    Some((醒着, 睡眠))
+}
+
 /// 普查用的一行实体（分类 / 是否带 MinimapIcon / 格坐标）。
 ///
 /// 只给诊断与自检用；产品逻辑走 读地图标记。

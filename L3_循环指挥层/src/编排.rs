@@ -696,6 +696,22 @@ fn 绘制(
             }
             if !连线.is_empty() {
                 l1_tools::画线段组(窗口设备上下文, &连线, 1, 参数.配色.门);
+                // 诊断：只在「门数量/首条线端点」变化时打一行，便于复现「远了线没了」
+                use std::sync::atomic::{AtomicUsize, Ordering};
+                static 上次: AtomicUsize = AtomicUsize::new(usize::MAX);
+                static 末点: std::sync::atomic::AtomicI64 =
+                    std::sync::atomic::AtomicI64::new(i64::MIN);
+                let (末x, 末y) = (连线[0][2], 连线[0][3]);
+                let 键 = 连线.len();
+                let 坐标键 = ((末x as i64) << 32) ^ (末y as i64 & 0xFFFF_FFFF);
+                if 上次.swap(键, Ordering::Relaxed) != 键
+                    || 末点.swap(坐标键, Ordering::Relaxed) != 坐标键
+                {
+                    l1_tools::诊断一行(format!(
+                        "连线 门={} 首条终点=({},{}) 玩家=({},{}) 窗={}x{}",
+                        键, 末x, 末y, px, py, 窗宽, 窗高
+                    ));
+                }
             }
         }
     }
