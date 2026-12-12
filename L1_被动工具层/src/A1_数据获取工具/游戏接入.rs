@@ -510,6 +510,101 @@ pub fn 读实体自报数(句柄: isize) -> Option<(u32, u32)> {
     Some((醒着, 睡眠))
 }
 
+/// 取组件指针（诊断用；找不到返回 0）
+pub fn 取组件(句柄: isize, 实体: u64, 名: &str) -> u64 {
+    poe_current::游戏世界::读组件(
+        windows::Win32::Foundation::HANDLE(句柄 as *mut _),
+        实体,
+        名,
+    )
+}
+
+/// 读一段原始字节（诊断用）
+pub fn 读原始(句柄: isize, 地址: u64, 长度: usize) -> Vec<u8> {
+    poe_current::内存读::读字节(
+        windows::Win32::Foundation::HANDLE(句柄 as *mut _),
+        地址,
+        长度,
+    )
+    .unwrap_or_default()
+}
+
+/// 列出某个实体的全部组件名（诊断用）。
+///
+/// 需要它的原因：读实体坐标 只从 `Render` 组件取位置，而地形地标
+/// （如 .../Objects/HallLandmarkRoomMinimapIcon）没有 Render，位置就丢了。
+/// 先看清它到底带哪些组件，才能决定坐标该从哪儿读。
+pub fn 列组件名(句柄: isize, 实体: u64) -> Vec<String> {
+    use poe_current::{ui树, 偏移表, 内存读};
+    let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
+    let mut 出 = Vec::new();
+    let 详情 = ui树::u64at(句柄值, 实体 + 偏移表::实体_详情());
+    let 查表 = ui树::u64at(句柄值, 详情 + 偏移表::详情_查表());
+    let 表起 = ui树::u64at(句柄值, 查表 + 偏移表::查表_桶起());
+    let 表止 = ui树::u64at(句柄值, 查表 + 偏移表::查表_桶止());
+    let 组件起 = ui树::u64at(句柄值, 实体 + 偏移表::实体_组件起());
+    let 组件止 = ui树::u64at(句柄值, 实体 + 偏移表::实体_组件止());
+    if 表止 <= 表起 || 组件止 <= 组件起 {
+        return 出;
+    }
+    let 步长 = 偏移表::桶_结构步长();
+    let mut 表长 = 表止 - 表起;
+    if 表长 > 128 * 步长 {
+        表长 = 128 * 步长;
+    }
+    表长 -= 表长 % 步长;
+    let Ok(表) = 内存读::读字节(句柄值, 表起, 表长 as usize) else {
+        return 出;
+    };
+    let 组件数 = (组件止 - 组件起) / 8;
+    let Ok(组件块) = 内存读::读字节(句柄值, 组件起, (组件数 * 8) as usize) else {
+        return 出;
+    };
+    let 名字偏移 = 偏移表::桶_名字() as usize;
+    let 索引偏移 = 偏移表::桶_索引() as usize;
+    let mut 偏移 = 0usize;
+    while 偏移 + 步长 as usize <= 表.len() {
+        let 基 = 偏移 + 名字偏移;
+        let 索 = 偏移 + 索引偏移;
+        if 基 + 8 > 表.len() || 索 + 4 > 表.len() {
+            break;
+        }
+        let 名字指针 = u64::from_le_bytes(表[基..基 + 8].try_into().unwrap_or([0; 8]));
+        let 索引 = u32::from_le_bytes(表[索..索 + 4].try_into().unwrap_or([0; 4])) as usize;
+        偏移 += 步长 as usize;
+        if 索引 >= 组件数 as usize {
+            continue;
+        }
+        // 组件数组里对应槽位是否真的有指针
+        let 槽 = 索引 * 8;
+        let 指针 = u64::from_le_bytes(组件块[槽..槽 + 8].try_into().unwrap_or([0; 8]));
+        let 原始 = 内存读::读字节(句柄值, 名字指针, 64).unwrap_or_default();
+        let 结束 = 原始.iter().position(|b| *b == 0).unwrap_or(0);
+        let 名 = String::from_utf8_lossy(&原始[..结束]).to_string();
+        if 名.is_empty() {
+            continue;
+        }
+        出.push(if 指针 != 0 {
+            format!("{} = {:#x}", 名, 指针)
+        } else {
+            format!("{名} = (空)")
+        });
+    }
+    出
+}
+
+/// 全量实体带地址（诊断用）：(地址, 分类, 元数据)
+pub fn 读实体全量地址(句柄: isize, 含睡眠: bool) -> Vec<(u64, String, String)> {
+    let 实体们 = match poe_current::游戏世界::读实体表(句柄, 含睡眠) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    实体们
+        .into_iter()
+        .map(|e| (e.地址, e.分类.to_string(), e.元数据))
+        .collect()
+}
+
 /// 全量实体（含**没有世界坐标**的）：只给诊断用。
 /// 读实体行 会丢掉没有坐标的实体，而「读不到坐标的通道」恰恰可能藏在那里。
 pub fn 读实体全量(句柄: isize, 含睡眠: bool) -> Vec<(String, String, bool)> {
