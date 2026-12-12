@@ -10,8 +10,12 @@ path = "src/main.rs"
 [dependencies]
 l1-tools = { path = "../L1_被动工具层" }
 l2-logic = { path = "../L2_业务逻辑层" }
+serde = { version = "1", features = ["derive"] }
 windows = { workspace = true, features = ["Win32_UI_Input_KeyboardAndMouse"] }
 log = "0.4"
+
+[dev-dependencies]
+serde_json = "1"
 
 [lints]
 workspace = true

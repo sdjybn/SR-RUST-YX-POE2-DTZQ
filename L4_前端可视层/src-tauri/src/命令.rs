@@ -3,20 +3,21 @@
 use serde::Serialize;
 use tauri::State;
 
-use crate::状态::{应用状态, 目标窗口};
+use crate::状态::{取锁, 应用状态, 目标窗口};
 
+/// 给界面看的运行状态。配色/图层/透明度不再回传：它们是「界面下发」的单向配置，
+/// 唯一真源在 L3（`l3_command::配色` 等），界面不要另存一份。
 #[derive(Serialize, Clone)]
 pub struct 覆盖状态 {
     pub 运行中: bool,
     pub 已连接: bool,
+    /// 连接/读取失败的原因（界面可展示）
     pub 说明: String,
     pub 格宽: i64,
     pub 格高: i64,
     pub 玩家格: Option<(i64, i64)>,
     pub 目标标题: String,
     pub 目标进程号: u32,
-    pub 目标有效: bool,
-    pub 透明度: u8,
 }
 
 /// 给界面的窗口条目（L1 不引 serde，这里做一次转换）
@@ -40,26 +41,33 @@ pub fn 列举窗口() -> Vec<窗口选项> {
 }
 
 #[tauri::command]
-pub fn 读取目标窗口(状态: State<应用状态>) -> Option<目标窗口> {
-    状态.当前目标()
-}
-
-#[tauri::command]
 pub fn 设置目标窗口(
     状态: State<应用状态>, 窗口句柄: isize
 ) -> Result<目标窗口, String> {
+    // 覆盖层把 pid/hwnd 固化在启动那一刻；运行中换目标只会让画面跟旧进程，
+    // 而状态区显示新目标 —— 所以直接拒绝，而不是假装切换成功。
+    if 状态.覆盖在跑() {
+        return Err("覆盖层正在运行，请先停止再切换目标程序".to_string());
+    }
     let 条目 = l1_tools::列举窗口()
         .into_iter()
         .find(|条目| 条目.hwnd == 窗口句柄)
         .ok_or_else(|| "目标窗口已失效，请重新选择".to_string())?;
     let 新目标 = 目标窗口 {
         标题: 条目.标题,
-        进程名: "PathOfExile.exe".to_string(),
         pid: 条目.pid,
         hwnd: 条目.hwnd,
     };
     状态.绑定目标(新目标.clone())?;
     Ok(新目标)
+}
+
+/// 把界面已下发的配置应用到刚起来的服务上（顺序无关，各自只碰自己的字段）
+fn 下发配置(状态: &应用状态, 服务: &l3_command::覆盖服务) {
+    服务.设置配色(*取锁(&状态.配色));
+    服务.设置图层(*取锁(&状态.图层));
+    服务.设置百分比(*取锁(&状态.百分比));
+    服务.设置透明度表(*取锁(&状态.透明度表));
 }
 
 #[tauri::command]
@@ -84,191 +92,9 @@ pub fn 启动覆盖层(
         透明度,
         软件窗口,
     )?;
-    if let Ok(配色) = 状态.配色.lock() {
-        服务.设置配色(*配色);
-    }
-    if let Ok(图层) = 状态.图层.lock() {
-        服务.设置图层(*图层);
-    }
-    if let Ok(百分比) = 状态.百分比.lock() {
-        服务.设置百分比(*百分比);
-    }
-    if let Ok(表) = 状态.透明度表.lock() {
-        服务.设置透明度表(*表);
-    }
-    if let Ok(mut 槽) = 状态.服务.lock() {
-        *槽 = Some(服务);
-    }
+    下发配置(&状态, &服务);
+    *取锁(&状态.服务) = Some(服务);
     Ok(())
-}
-
-/// 界面传上来的每层透明度
-#[derive(serde::Deserialize, Clone)]
-pub struct 透明度组 {
-    pub 道路: u8,
-    pub 墙体: u8,
-    pub 玩家: u8,
-    pub 怪物: u8,
-    pub 稀有: u8,
-    pub 传奇: u8,
-    pub 尸体: u8,
-    pub 宝箱: u8,
-    pub 其他实体: u8,
-}
-
-#[tauri::command]
-pub fn 设置透明度表(状态: State<应用状态>, 表: 透明度组) -> Result<(), String> {
-    let 新 = l3_command::图层透明度 {
-        道路: 表.道路,
-        墙体: 表.墙体,
-        玩家: 表.玩家,
-        怪物: 表.怪物,
-        稀有: 表.稀有,
-        传奇: 表.传奇,
-        尸体: 表.尸体,
-        宝箱: 表.宝箱,
-        其他实体: 表.其他实体,
-    };
-    if let Ok(mut 存) = 状态.透明度表.lock() {
-        *存 = 新;
-    }
-    if let Ok(服务) = 状态.服务.lock() {
-        if let Some(服务) = 服务.as_ref() {
-            服务.设置透明度表(新);
-        }
-    }
-    Ok(())
-}
-
-/// 界面传上来的图层开关
-#[derive(serde::Deserialize, Clone)]
-pub struct 图层组 {
-    pub 道路: bool,
-    pub 墙体: bool,
-    pub 玩家: bool,
-    pub 怪物: bool,
-    pub 稀有: bool,
-    pub 传奇: bool,
-    pub 尸体: bool,
-    pub 宝箱: bool,
-    pub 其他实体: bool,
-}
-
-#[tauri::command]
-pub fn 设置图层(状态: State<应用状态>, 图层: 图层组) -> Result<(), String> {
-    let 新 = l3_command::图层开关 {
-        道路: 图层.道路,
-        墙体: 图层.墙体,
-        玩家: 图层.玩家,
-        怪物: 图层.怪物,
-        稀有: 图层.稀有,
-        传奇: 图层.传奇,
-        尸体: 图层.尸体,
-        宝箱: 图层.宝箱,
-        其他实体: 图层.其他实体,
-    };
-    if let Ok(mut 存) = 状态.图层.lock() {
-        *存 = 新;
-    }
-    if let Ok(服务) = 状态.服务.lock() {
-        if let Some(服务) = 服务.as_ref() {
-            服务.设置图层(新);
-        }
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn 设置百分比(状态: State<应用状态>, percent: f64) -> Result<(), String> {
-    let 值 = percent.clamp(20.0, 400.0);
-    if let Ok(mut 存) = 状态.百分比.lock() {
-        *存 = 值;
-    }
-    if let Ok(服务) = 状态.服务.lock() {
-        if let Some(服务) = 服务.as_ref() {
-            服务.设置百分比(值);
-        }
-    }
-    Ok(())
-}
-
-/// 界面传上来的配色（"#RRGGBB"）
-#[derive(serde::Deserialize, Clone)]
-pub struct 颜色组 {
-    pub 道路: String,
-    pub 墙体: String,
-    pub 玩家: String,
-    pub 怪物: String,
-    pub 稀有: String,
-    pub 传奇: String,
-    pub 尸体: String,
-    pub 宝箱: String,
-    pub 其他实体: String,
-}
-
-#[tauri::command]
-pub fn 设置配色(状态: State<应用状态>, 颜色: 颜色组) -> Result<(), String> {
-    let 默认 = l3_command::配色::默认();
-    let 新配色 = l3_command::配色 {
-        道路: l3_command::配色::从十六进制(&颜色.道路, 默认.道路),
-        墙体: l3_command::配色::从十六进制(&颜色.墙体, 默认.墙体),
-        玩家: l3_command::配色::从十六进制(&颜色.玩家, 默认.玩家),
-        怪物: l3_command::配色::从十六进制(&颜色.怪物, 默认.怪物),
-        稀有: l3_command::配色::从十六进制(&颜色.稀有, 默认.稀有),
-        传奇: l3_command::配色::从十六进制(&颜色.传奇, 默认.传奇),
-        尸体: l3_command::配色::从十六进制(&颜色.尸体, 默认.尸体),
-        宝箱: l3_command::配色::从十六进制(&颜色.宝箱, 默认.宝箱),
-        其他实体: l3_command::配色::从十六进制(&颜色.其他实体, 默认.其他实体),
-    };
-    if let Ok(mut 存) = 状态.配色.lock() {
-        *存 = 新配色;
-    }
-    if let Ok(服务) = 状态.服务.lock() {
-        if let Some(服务) = 服务.as_ref() {
-            服务.设置配色(新配色);
-        }
-    }
-    Ok(())
-}
-
-/// 调缩放（屏幕像素/格），跑着立即生效
-#[tauri::command]
-pub fn 设置缩放(状态: State<应用状态>, level: f64) -> Result<(), String> {
-    设置百分比(状态, level)
-}
-
-/// 调覆盖层整体透明度（0~255）。窗口在跑就立刻生效，没跑就记下来，下次启动用
-#[tauri::command]
-pub fn 设置透明度(状态: State<应用状态>, alpha: u8) -> Result<(), String> {
-    状态
-        .透明度
-        .store(alpha, std::sync::atomic::Ordering::Relaxed);
-    let mut 已应用 = false;
-    if let Ok(服务) = 状态.服务.lock() {
-        if let Some(服务) = 服务.as_ref() {
-            服务.设置透明度(alpha);
-            已应用 = true;
-        }
-    }
-    记一行(format!("设置透明度 alpha={alpha} 已应用={已应用}"));
-    Ok(())
-}
-
-/// 简单落地日志（排查 IPC/生效问题用）
-fn 记一行(文本: String) {
-    use std::io::Write;
-    let Some(基) = std::env::var("APPDATA").ok() else {
-        return;
-    };
-    let 路径 = format!("{基}\\dtzq\\界面命令.log");
-    let _ = std::fs::create_dir_all(format!("{基}\\dtzq"));
-    if let Ok(mut 文件) = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(路径)
-    {
-        let _ = writeln!(文件, "{文本}");
-    }
 }
 
 #[tauri::command]
@@ -278,17 +104,54 @@ pub fn 停止覆盖层(状态: State<应用状态>) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn 设置透明度表(
+    状态: State<应用状态>, 表: l3_command::图层透明度
+) -> Result<(), String> {
+    *取锁(&状态.透明度表) = 表;
+    if let Some(服务) = 取锁(&状态.服务).as_ref() {
+        服务.设置透明度表(表);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn 设置图层(
+    状态: State<应用状态>, 图层: l3_command::图层开关
+) -> Result<(), String> {
+    *取锁(&状态.图层) = 图层;
+    if let Some(服务) = 取锁(&状态.服务).as_ref() {
+        服务.设置图层(图层);
+    }
+    Ok(())
+}
+
+/// 缩放百分比：区间与默认值都取 L3 的常量，界面滑杆区间不再另写一套
+#[tauri::command]
+pub fn 设置百分比(状态: State<应用状态>, percent: f64) -> Result<(), String> {
+    let 值 = percent.clamp(l3_command::最小百分比, l3_command::最大百分比);
+    *取锁(&状态.百分比) = 值;
+    if let Some(服务) = 取锁(&状态.服务).as_ref() {
+        服务.设置百分比(值);
+    }
+    Ok(())
+}
+
+/// 配色：直接吃 L3 的 `配色`（serde 会把 "#RRGGBB" 转成 COLORREF，格式不对就报错）
+#[tauri::command]
+pub fn 设置配色(状态: State<应用状态>, 颜色: l3_command::配色) -> Result<(), String> {
+    *取锁(&状态.配色) = 颜色;
+    if let Some(服务) = 取锁(&状态.服务).as_ref() {
+        服务.设置配色(颜色);
+    }
+    Ok(())
+}
+
+#[tauri::command]
 pub fn 读取覆盖状态(状态: State<应用状态>) -> 覆盖状态 {
     let 目标 = 状态.当前目标();
-    let 目标有效 = 目标
-        .as_ref()
-        .map(|t| l1_tools::窗口是否有效(t.hwnd))
-        .unwrap_or(false);
-    let 快照 = 状态
-        .服务
-        .lock()
-        .ok()
-        .and_then(|服务| 服务.as_ref().map(|s| s.快照()));
+    let 标题 = 目标.as_ref().map(|t| t.标题.clone()).unwrap_or_default();
+    let 进程号 = 目标.as_ref().map(|t| t.pid).unwrap_or(0);
+    let 快照 = 取锁(&状态.服务).as_ref().map(|s| s.快照());
     match 快照 {
         Some(快照) => 覆盖状态 {
             运行中: 快照.运行中,
@@ -297,10 +160,8 @@ pub fn 读取覆盖状态(状态: State<应用状态>) -> 覆盖状态 {
             格宽: 快照.格宽,
             格高: 快照.格高,
             玩家格: 快照.玩家格,
-            目标标题: 目标.as_ref().map(|t| t.标题.clone()).unwrap_or_default(),
-            目标进程号: 目标.as_ref().map(|t| t.pid).unwrap_or(0),
-            目标有效,
-            透明度: 状态.透明度.load(std::sync::atomic::Ordering::Relaxed),
+            目标标题: 标题,
+            目标进程号: 进程号,
         },
         None => 覆盖状态 {
             运行中: false,
@@ -309,28 +170,19 @@ pub fn 读取覆盖状态(状态: State<应用状态>) -> 覆盖状态 {
             格宽: 0,
             格高: 0,
             玩家格: None,
-            目标标题: 目标.as_ref().map(|t| t.标题.clone()).unwrap_or_default(),
-            目标进程号: target_pid(&目标),
-            目标有效,
-            透明度: 状态.透明度.load(std::sync::atomic::Ordering::Relaxed),
+            目标标题: 标题,
+            目标进程号: 进程号,
         },
     }
-}
-
-fn target_pid(目标: &Option<目标窗口>) -> u32 {
-    目标.as_ref().map(|t| t.pid).unwrap_or(0)
 }
 
 pub fn 构建处理器() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         列举窗口,
-        读取目标窗口,
         设置目标窗口,
         启动覆盖层,
         停止覆盖层,
-        设置透明度,
         设置配色,
-        设置缩放,
         设置百分比,
         设置图层,
         设置透明度表,

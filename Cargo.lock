@@ -1802,6 +1802,8 @@ dependencies = [
  "l1-tools",
  "l2-logic",
  "log",
+ "serde",
+ "serde_json",
  "windows",
 ]
 

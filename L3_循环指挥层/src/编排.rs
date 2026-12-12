@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
+
 use l1_tools::{建覆盖层, 挂到窗口, 摘除, 清屏, 覆盖配置, 贴位图};
 use l2_logic::{建整图, 算整图框, 算跟随框};
 
@@ -40,21 +42,54 @@ impl 视图模式 {
 }
 
 /// 覆盖层用到的颜色（都是 GDI COLORREF：0x00BBGGRR）
-#[derive(Clone, Copy, PartialEq)]
+///
+/// IPC 上以 "#RRGGBB" 文本传输（界面用原生颜色选择器），内部是 COLORREF。
+/// 默认值是全仓唯一真源：界面不再自己写一份十六进制。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct 配色 {
     /// 道路（可走区域内部）
+    #[serde(with = "色文本")]
     pub 道路: u32,
     /// 墙体（可走区域边缘）
+    #[serde(with = "色文本")]
     pub 墙体: u32,
+    #[serde(with = "色文本")]
     pub 玩家: u32,
+    #[serde(with = "色文本")]
     pub 怪物: u32,
     /// 稀有怪物
+    #[serde(with = "色文本")]
     pub 稀有: u32,
     /// 传奇怪物（Boss）
+    #[serde(with = "色文本")]
     pub 传奇: u32,
+    #[serde(with = "色文本")]
     pub 尸体: u32,
+    #[serde(with = "色文本")]
     pub 宝箱: u32,
+    #[serde(with = "色文本")]
     pub 其他实体: u32,
+}
+
+/// 让 serde 直接吃/吐 "#RRGGBB"
+mod 色文本 {
+    use serde::{de::Error as _, Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(色: &u32, s: S) -> Result<S::Ok, S::Error> {
+        let 值 = *色;
+        s.serialize_str(&format!(
+            "#{:02x}{:02x}{:02x}",
+            值 & 0xFF,
+            (值 >> 8) & 0xFF,
+            (值 >> 16) & 0xFF
+        ))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+        let 文本 = String::deserialize(d)?;
+        super::配色::解析十六进制(&文本)
+            .ok_or_else(|| D::Error::custom(format!("颜色应为 #RRGGBB，实际收到 {文本}")))
+    }
 }
 
 impl 配色 {
@@ -88,19 +123,22 @@ impl 配色 {
         }
     }
 
-    /// "#RRGGBB" → COLORREF
-    pub fn 从十六进制(文本: &str, 兜底: u32) -> u32 {
+    /// "#RRGGBB" → COLORREF；格式不对返回 None（IPC 层据此报错，不再静默兜底）
+    pub fn 解析十六进制(文本: &str) -> Option<u32> {
         let 去井 = 文本.trim().trim_start_matches('#');
         if 去井.len() != 6 {
-            return 兜底;
+            return None;
         }
-        let Ok(值) = u32::from_str_radix(去井, 16) else {
-            return 兜底;
-        };
+        let 值 = u32::from_str_radix(去井, 16).ok()?;
         let r = (值 >> 16) & 0xFF;
         let g = (值 >> 8) & 0xFF;
         let b = 值 & 0xFF;
-        (b << 16) | (g << 8) | r
+        Some((b << 16) | (g << 8) | r)
+    }
+
+    /// 带兜底的版本（只给内置默认值用；外部输入请走 解析十六进制 并报错）
+    pub fn 从十六进制(文本: &str, 兜底: u32) -> u32 {
+        Self::解析十六进制(文本).unwrap_or(兜底)
     }
 }
 
@@ -112,7 +150,7 @@ pub const 最小百分比: f64 = 10.0;
 pub const 最大百分比: f64 = 300.0;
 
 /// 每类内容单独开关，界面上竖排勾选，改动立刻生效
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct 图层开关 {
     pub 道路: bool,
     pub 墙体: bool,
@@ -164,7 +202,7 @@ fn 未知登记(色: u32) {
 }
 
 /// 每类内容各自的透明度（0~255）
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct 图层透明度 {
     pub 道路: u8,
     pub 墙体: u8,
@@ -905,5 +943,42 @@ pub fn 运行(窗口类名: &str) -> Result<(), String> {
     println!("覆盖层已启动（Ctrl+C 退出）");
     loop {
         thread::sleep(Duration::from_secs(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 配色按十六进制文本往返() {
+        let 色 = 配色::默认();
+        let 文本 = serde_json::to_string(&色).expect("序列化配色");
+        assert!(文本.contains("\"玩家\":\"#66ff33\""), "实际: {文本}");
+        let 回: 配色 = serde_json::from_str(&文本).expect("反序列化配色");
+        assert_eq!(回, 色);
+    }
+
+    #[test]
+    fn 配色拒绝非法十六进制() {
+        let 坏 = r##"{"道路":"nope","墙体":"#404040","玩家":"#66ff33","怪物":"#ff4040","稀有":"#ff8c1a","传奇":"#ffaa00","尸体":"#606060","宝箱":"#ffff40","其他实体":"#ff33cc"}"##;
+        assert!(
+            serde_json::from_str::<配色>(坏).is_err(),
+            "非法颜色必须报错，不能静默兜底"
+        );
+    }
+
+    #[test]
+    fn 图层开关与透明度往返() {
+        let 开 = 图层开关::默认();
+        let 回: 图层开关 = serde_json::from_str(&serde_json::to_string(&开).expect("序列化开关"))
+            .expect("反序列化开关");
+        assert_eq!(回, 开);
+
+        let 透 = 图层透明度::默认();
+        let 回: 图层透明度 =
+            serde_json::from_str(&serde_json::to_string(&透).expect("序列化透明度"))
+                .expect("反序列化透明度");
+        assert_eq!(回, 透);
     }
 }
