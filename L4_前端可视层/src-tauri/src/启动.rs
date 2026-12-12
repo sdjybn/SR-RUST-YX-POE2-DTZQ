@@ -1,7 +1,6 @@
 #![allow(non_snake_case)]
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use tauri::Manager;
 
@@ -38,14 +37,6 @@ pub fn 构建应用() -> tauri::Builder<tauri::Wry> {
             let _ = 窗口.unminimize();
             let _ = 窗口.show();
             let _ = 窗口.set_focus();
-            {
-                let 窗口 = 窗口.clone();
-                tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(600)).await;
-                    let _ = 窗口.unminimize();
-                    let _ = 窗口.show();
-                });
-            }
 
             Ok(())
         })

@@ -3,7 +3,6 @@
 use serde::Serialize;
 use tauri::State;
 
-use l1_tools::窗口条目;
 
 use crate::状态::{应用状态, 目标窗口};
 
@@ -20,9 +19,24 @@ pub struct 覆盖状态 {
     pub 目标有效: bool,
 }
 
+/// 给界面的窗口条目（L1 不引 serde，这里做一次转换）
+#[derive(Serialize, Clone)]
+pub struct 窗口选项 {
+    pub 标题: String,
+    pub pid: u32,
+    pub hwnd: isize,
+}
+
 #[tauri::command]
-pub fn 列举窗口() -> Vec<窗口条目> {
+pub fn 列举窗口() -> Vec<窗口选项> {
     l1_tools::列举窗口()
+        .into_iter()
+        .map(|条目| 窗口选项 {
+            标题: 条目.标题,
+            pid: 条目.pid,
+            hwnd: 条目.hwnd,
+        })
+        .collect()
 }
 
 #[tauri::command]
