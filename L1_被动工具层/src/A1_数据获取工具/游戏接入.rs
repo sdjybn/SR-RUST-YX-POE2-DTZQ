@@ -294,6 +294,26 @@ mod tests {
     use super::元数据稀有度;
 
     #[test]
+    fn 装饰物一律排除() {
+        use super::是装饰物;
+        assert!(是装饰物(
+            "Metadata/MiscellaneousObjects/DoodadNoBlocking/Rock"
+        ));
+        assert!(是装饰物("Metadata/MiscellaneousObjects/Doodad/Crate"));
+        assert!(是装饰物(
+            "Metadata/MiscellaneousObjects/Environment/WaveSprayEmitterPoint"
+        ));
+        assert!(是装饰物("Metadata/Critters/Seagull/SeagullNew"));
+        // 真门/任务门不是装饰物
+        assert!(!是装饰物(
+            "Metadata/MiscellaneousObjects/AreaTransition_Animate"
+        ));
+        assert!(!是装饰物(
+            "Metadata/Terrain/Gallows/Act4/4_8b/Objects/ChurchBackDoor"
+        ));
+    }
+
+    #[test]
     fn 门只认区域通道() {
         use super::实体类;
         use super::归类;
@@ -334,6 +354,24 @@ mod tests {
 /// 公开的归类入口：产品与诊断共用同一套判据（None 一律归「其他」，绝不丢弃）。
 pub fn 归类为(分类: &str, 元数据: &str) -> 实体类 {
     归类(分类, 元数据).unwrap_or(实体类::其他)
+}
+
+/// 装饰物：永不显示（不是图层开关，读的时候就丢掉）。
+///
+/// 实机取证（examples/分类构成，一个区域共 10125 个可定位实体）：
+///   MiscellaneousObjects/DoodadNoBlocking          7579
+///   MiscellaneousObjects/Doodad                     1864
+///   MiscellaneousObjects/Environment/…EmitterPoint   521
+///   TileUpperDoodad_ExtendDistance                    80
+///   Doodad_Distant_Max                                45
+///   Metadata/Critters/**（海鸥/老鼠/鸡）              15
+/// 这些占 99% 以上，而且全是场景摆件/特效/小动物，标在地图上只会糊成一片。
+pub fn 是装饰物(元数据: &str) -> bool {
+    元数据.contains("Doodad")
+        || 元数据.contains("EmitterPoint")
+        || 元数据.starts_with("Metadata/Critters/")
+        || 元数据.starts_with("Metadata/Effects/")
+        || 元数据.starts_with("Metadata/Terrain/") && !元数据.contains("/Objects/")
 }
 
 fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
@@ -542,10 +580,14 @@ pub fn 读地图标记(
     玩家: Option<(f32, f32, f32)>,
 ) -> Vec<地图标记> {
     // 含睡眠=true：把「离得远、已卸载」那棵树也读出来 —— 产品要求「只有读不到的，没有不显示的」
-    let 实体们 = match poe_current::游戏世界::读实体表(句柄, true) {
-        Ok(v) => v,
-        Err(_) => return Vec::new(),
-    };
+    // 装饰物在「读元数据之后、读坐标/组件之前」就被丢掉：一个区域上万条 Doodad，
+    // 每条要扫两遍组件，不这么筛的话读一次要 400 ms。
+    let 实体们 =
+        match poe_current::游戏世界::读实体表过滤(句柄, true, |元数据| !是装饰物(元数据))
+        {
+            Ok(v) => v,
+            Err(_) => return Vec::new(),
+        };
     let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
     let 玩家格 = 玩家.map(|(x, y, _)| 地形.格位(x, y));
 
@@ -576,6 +618,10 @@ pub fn 读地图标记(
     // 实体表里同一只怪可能出现多条（同坐标同元数据），按「格 + 元数据」去重
     let mut 已见: std::collections::HashSet<(i64, i64, String)> = std::collections::HashSet::new();
     for 实体 in 实体们 {
+        // 装饰物直接丢（在读元数据之后、算坐标之前，尽量省后面的活）
+        if 是装饰物(&实体.元数据) {
+            continue;
+        }
         let Some((wx, wy, _)) = 实体.世界 else {
             continue;
         };
