@@ -88,6 +88,25 @@ pub fn 贴位图(
     if 图宽 <= 0 || 图高 <= 0 || 源宽 <= 0 || 源高 <= 0 || 目标宽 <= 0 || 目标高 <= 0 {
         return;
     }
+    // 只把「用到的那一块」拷进 DIB。整图拷贝是 121MB/帧，25fps 就是 3GB/s，
+    // 绘制回调会被卡住，刷新线程跟着饿死（表现为不刷新、不隐藏）。
+    let 左 = 源左.max(0);
+    let 上 = 源上.max(0);
+    let 右 = (源左 + 源宽).min(图宽);
+    let 下 = (源上 + 源高).min(图高);
+    if 右 <= 左 || 下 <= 上 {
+        return;
+    }
+    let 宽 = 右 - 左;
+    let 高 = 下 - 上;
+    // 源被裁掉多少，目标就按同比例缩进去
+    let 缩放X = 目标宽 as f64 / 源宽 as f64;
+    let 缩放Y = 目标高 as f64 / 源高 as f64;
+    let 目标子左 = 目标左 + (((左 - 源左) as f64) * 缩放X) as i32;
+    let 目标子上 = 目标上 + (((上 - 源上) as f64) * 缩放Y) as i32;
+    let 目标子宽 = ((宽 as f64) * 缩放X).round().max(1.0) as i32;
+    let 目标子高 = ((高 as f64) * 缩放Y).round().max(1.0) as i32;
+
     use windows::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, StretchBlt,
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, SRCCOPY,
@@ -97,8 +116,8 @@ pub fn 贴位图(
         let 信息 = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: 图宽,
-                biHeight: -图高,
+                biWidth: 宽,
+                biHeight: -高,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB.0,
@@ -109,44 +128,47 @@ pub fn 贴位图(
         let mut 位: *mut core::ffi::c_void = core::ptr::null_mut();
         let 段 = match CreateDIBSection(Some(设备上下文), &信息, DIB_RGB_COLORS, &mut 位, None, 0) {
             Ok(段) => 段,
-            Err(错误) => {
-                诊断写(format!("CreateDIBSection 失败 {错误:?}"));
-                return;
-            }
+            Err(_) => return,
         };
         if 位.is_null() {
-            诊断写("CreateDIBSection 返回空指针".to_string());
             let _ = DeleteObject(段.into());
             return;
         }
-        // 拷像素到 DIB 段（同一布局：BGRA u32）
-        let 总 = (图宽 as usize) * (图高 as usize);
-        core::ptr::copy_nonoverlapping(像素.as_ptr(), 位 as *mut u32, 总.min(像素.len()));
-
+        let 图宽u = 图宽 as usize;
+        let 宽u = 宽 as usize;
+        let 目标缓冲 = 位 as *mut u32;
+        for 行 in 0..高 as usize {
+            let 源起 = (上 as usize + 行) * 图宽u + 左 as usize;
+            let 源止 = (源起 + 宽u).min(像素.len());
+            if 源止 <= 源起 {
+                break;
+            }
+            let 行长 = 源止 - 源起;
+            core::ptr::copy_nonoverlapping(
+                像素.as_ptr().add(源起),
+                目标缓冲.add(行 * 宽u),
+                行长,
+            );
+        }
         let 内存DC = CreateCompatibleDC(Some(设备上下文));
         if 内存DC.is_invalid() {
-            诊断写("CreateCompatibleDC 失败".to_string());
             let _ = DeleteObject(段.into());
             return;
         }
         let 旧位图 = SelectObject(内存DC, 段.into());
-        let 结果 = StretchBlt(
+        let _ = StretchBlt(
             设备上下文,
-            目标左,
-            目标上,
-            目标宽,
-            目标高,
+            目标子左,
+            目标子上,
+            目标子宽,
+            目标子高,
             Some(内存DC),
-            源左,
-            源上,
-            源宽,
-            源高,
+            0,
+            0,
+            宽,
+            高,
             SRCCOPY,
         );
-        if !结果.as_bool() {
-            let 错误码 = windows::Win32::Foundation::GetLastError();
-            诊断写(format!("StretchBlt 失败 {错误码:?}"));
-        }
         SelectObject(内存DC, 旧位图);
         let _ = DeleteDC(内存DC);
         let _ = DeleteObject(段.into());

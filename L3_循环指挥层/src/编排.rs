@@ -236,7 +236,16 @@ pub fn 一把读取(
 fn 读取线程(
     共享: Arc<Mutex<共享状态>>, 进程号: u32, 停止: Arc<AtomicBool>, 参数: Arc<Mutex<视图参数>>
 ) {
+    l1_tools::诊断一行("读取线程启动".to_string());
     let mut 上次配色 = 配色::默认();
+    let 启用挖空 = std::env::var("DTZQ_挖空").map(|v| v == "1").unwrap_or(false);
+    let mut 已记 = [false; 8];
+    let mut 记一次 = |序号: usize, 文本: &str| {
+        if !已记[序号] {
+            已记[序号] = true;
+            l1_tools::诊断一行(format!("步骤{序号} {文本}"));
+        }
+    };
     while !停止.load(Ordering::Relaxed) {
         // 锁顺序固定：先 参数 再 共享
         let 当前配色 = 取锁(&参数).配色;
@@ -405,14 +414,17 @@ fn 绘制(
 }
 
 /// 可启停的覆盖层服务：界面按「启动」建一份，按「停止」销毁
+///
+/// 只有一个工作线程：读数据 → 更新状态 → 前台门控 → 重绘。
+/// 早期拆成「读取线程 + 绘制线程」时，两者会因为锁与重绘互相拖死，
+/// 表现为「启动后不出现、只有动一下缩放才刷新」。
 pub struct 覆盖服务 {
     窗口句柄: isize,
     共享: Arc<Mutex<共享状态>>,
     参数: Arc<Mutex<视图参数>>,
     管理器: Arc<l1_tools::覆盖窗口管理器>,
     停止: Arc<AtomicBool>,
-    绘制线程: Option<thread::JoinHandle<()>>,
-    读取线程: Option<thread::JoinHandle<()>>,
+    工作线程: Option<thread::JoinHandle<()>>,
 }
 
 impl 覆盖服务 {
@@ -431,88 +443,27 @@ impl 覆盖服务 {
             绘制(上下文.设备上下文, 上下文.宽, 上下文.高, &状态, &参);
         });
 
+        l1_tools::诊断一行(format!(
+            "服务启动 进程={进程号} 游戏窗={窗口句柄:#x} 软件窗={软件窗口:#x} 透明度={透明度}"
+        ));
         let 管理器 = Arc::new(建覆盖层(&覆盖配置::新建(窗口类名).设置Alpha(透明度), 回调)?);
         挂到窗口(&管理器, 窗口句柄);
+        l1_tools::诊断一行("覆盖窗已挂到游戏窗口".to_string());
 
-        let 读停止 = 停止.clone();
-        let 读共享 = 共享.clone();
-        let 读参数 = 参数.clone();
-        let 读取线程 = thread::spawn(move || 读取线程(读共享, 进程号, 读停止, 读参数));
-
-        let 绘制停止 = 停止.clone();
-        let 绘制管理器 = 管理器.clone();
-        let 绘制线参数 = 参数.clone();
-        let 绘制窗口句柄 = 窗口句柄;
-        let 绘制共享 = 共享.clone();
-        let 本进程 = l1_tools::本进程号();
-        let 绘制线程 = thread::spawn(move || {
-            let mut 沿 = 热键::键沿::新建();
-            let mut 当前可见 = false;
-            let mut 上次签名: u64 = 0;
-            let mut 挖空矩形缓存: Option<(i32, i32, i32, i32)> = None;
-            let mut 上次日志 = std::time::Instant::now();
-            while !绘制停止.load(Ordering::Relaxed) {
-                // 单帧所有逻辑都兜住 panic：线程一死就再也隐藏不了、也不再刷新
-                let 结果 = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    // 判定前台：游戏窗口在前台，或者前台进程就是我们自己（本体可能是子窗口）
-                    let 前台 = l1_tools::前台窗口();
-                    let 前台进程 = l1_tools::前台进程号();
-                    let 应显示 = 前台 == 绘制窗口句柄
-                        || (软件窗口 != 0 && 前台 == 软件窗口)
-                        || 前台进程 == 本进程;
-                    if 应显示 != 当前可见 {
-                        当前可见 = 应显示;
-                        if 应显示 {
-                            挂到窗口(&绘制管理器, 绘制窗口句柄);
-                        } else {
-                            摘除(&绘制管理器);
-                            挖空矩形缓存 = None;
-                        }
-                    }
-                    if 应显示 {
-                        // 覆盖层 TOPMOST 会压住我们的软件窗口：把软件窗口那块从区域里挖掉
-                        let 覆盖窗 = 绘制管理器.当前窗口();
-                        if 覆盖窗 != 0 && 软件窗口 != 0 {
-                            let 新矩形 = l1_tools::相对客户区矩形(软件窗口, 绘制窗口句柄);
-                            if 新矩形 != 挖空矩形缓存 {
-                                挖空矩形缓存 = 新矩形;
-                                match 新矩形 {
-                                    Some((左, 上, 右, 下)) => {
-                                        l1_tools::挖空矩形(覆盖窗, 左, 上, 右, 下)
-                                    }
-                                    None => l1_tools::恢复区域(覆盖窗),
-                                }
-                            }
-                        }
-                        let 签名 = {
-                            let mut 参 = 取锁(&绘制线参数);
-                            热键::处理(&mut 沿, &mut 参);
-                            let 状态 = 取锁(&绘制共享);
-                            状态.签名(*参)
-                        };
-                        if 签名 != 上次签名 {
-                            上次签名 = 签名;
-                            绘制管理器.重绘();
-                        }
-                    }
-                    (前台, 前台进程, 应显示, 上次签名)
-                }));
-                match 结果 {
-                    Ok((前台, 前台进程, 应显示, 签名)) => {
-                        // 2 秒落一次盘，便于离线诊断（不做任何点击/输入）
-                        if 上次日志.elapsed().as_secs() >= 2 {
-                            上次日志 = std::time::Instant::now();
-                            l1_tools::诊断一行(format!(
-                                "前台={前台:#x} 前台进程={前台进程} 本进程={本进程} 游戏窗={绘制窗口句柄:#x} 软件窗={软件窗口:#x} 应显示={应显示} 签名={签名:#x}"
-                            ));
-                        }
-                    }
-                    Err(_) => {
-                        l1_tools::诊断一行("绘制线程单帧 panic，已跳过本轮".to_string());
-                    }
-                }
-                thread::sleep(Duration::from_millis(重绘间隔毫秒));
-            }
+        let 线程停止 = 停止.clone();
+        let 线程共享 = 共享.clone();
+        let 线程参数 = 参数.clone();
+        let 线程管理器 = 管理器.clone();
+        let 工作线程 = thread::spawn(move || {
+            服务工作线程(
+                线程共享,
+                线程参数,
+                线程管理器,
+                线程停止,
+                进程号,
+                窗口句柄,
+                软件窗口,
+            )
         });
 
         Ok(Self {
@@ -521,8 +472,7 @@ impl 覆盖服务 {
             参数,
             管理器,
             停止,
-            绘制线程: Some(绘制线程),
-            读取线程: Some(读取线程),
+            工作线程: Some(工作线程),
         })
     }
 
@@ -550,27 +500,26 @@ impl 覆盖服务 {
 
     /// 运行时改缩放（屏幕像素/格）
     pub fn 设置缩放(&self, 缩放: f64) {
-        let mut 参 = 取锁(&self.参数);
-        参.缩放 = 缩放.clamp(缩放最小, 缩放最大);
-        drop(参);
+        {
+            let mut 参 = 取锁(&self.参数);
+            参.缩放 = 缩放.clamp(缩放最小, 缩放最大);
+        }
         self.管理器.重绘();
     }
 
     /// 改配色（位图颜色会在下一轮读取时重建）
     pub fn 设置配色(&self, 新配色: 配色) {
-        let mut 参 = 取锁(&self.参数);
-        参.配色 = 新配色;
-        drop(参);
+        {
+            let mut 参 = 取锁(&self.参数);
+            参.配色 = 新配色;
+        }
         self.管理器.重绘();
     }
 
     pub fn 停止(&mut self) {
         self.停止.store(true, Ordering::Relaxed);
         self.管理器.停止();
-        if let Some(句柄) = self.绘制线程.take() {
-            let _ = 句柄.join();
-        }
-        if let Some(句柄) = self.读取线程.take() {
+        if let Some(句柄) = self.工作线程.take() {
             let _ = 句柄.join();
         }
     }
@@ -581,6 +530,116 @@ impl Drop for 覆盖服务 {
         self.停止();
     }
 }
+
+/// 唯一的工作线程：热键 → 门控 → 读数据 → 重绘
+fn 服务工作线程(
+    共享: Arc<Mutex<共享状态>>, 参数: Arc<Mutex<视图参数>>, 管理器: Arc<l1_tools::覆盖窗口管理器>,
+    停止: Arc<AtomicBool>, 进程号: u32, 游戏窗口: isize, 软件窗口: isize
+) {
+    l1_tools::诊断一行("服务线程启动".to_string());
+    let mut 沿 = 热键::键沿::新建();
+    let mut 当前可见 = false;
+    let mut 挖空缓存: Option<(i32, i32, i32, i32)> = None;
+    let mut 上次读 = std::time::Instant::now() - Duration::from_secs(9);
+    let mut 上次日志 = std::time::Instant::now();
+    let mut 上次日志可见 = false;
+    let mut 轮次: u64 = 0;
+    let 本进程 = l1_tools::本进程号();
+    let mut 上次配色 = 配色::默认();
+    // 挖空交给覆盖窗自己的线程执行（DTZQ_挖空=0 可关闭）
+    let 启用挖空 = std::env::var("DTZQ_挖空").map(|v| v != "0").unwrap_or(true);
+    let mut 已记 = [false; 8];
+    let mut 记一次 = |序号: usize, 文本: &str| {
+        if !已记[序号] {
+            已记[序号] = true;
+            l1_tools::诊断一行(format!("步骤{序号} {文本}"));
+        }
+    };
+
+    while !停止.load(Ordering::Relaxed) {
+        轮次 += 1;
+        let 结果 = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            // 1) 热键
+            {
+                let mut 参 = 取锁(&参数);
+                热键::处理(&mut 沿, &mut 参);
+            }
+            // 2) 前台门控
+            let 前台 = l1_tools::前台窗口();
+            let 前台进程 = l1_tools::前台进程号();
+            let 应显示 = 前台 == 游戏窗口
+                || (软件窗口 != 0 && 前台 == 软件窗口)
+                || 前台进程 == 本进程;
+            记一次(0, &format!("前台={前台:#x} 应显示={应显示} 当前可见={当前可见}"));
+            if 应显示 != 当前可见 {
+                当前可见 = 应显示;
+                if 应显示 {
+                    记一次(1, "挂窗前");
+                    挂到窗口(&管理器, 游戏窗口);
+                    记一次(2, "挂窗后");
+                } else {
+                    摘除(&管理器);
+                    挖空缓存 = None;
+                }
+            }
+            if !应显示 {
+                return;
+            }
+            // 3) 挖空软件窗口那块
+            if 启用挖空 && 软件窗口 != 0 {
+                let 新矩形 = l1_tools::相对客户区矩形(软件窗口, 游戏窗口);
+                if 新矩形 != 挖空缓存 {
+                    挖空缓存 = 新矩形;
+                    管理器.设置区域(新矩形);
+                }
+            }
+            // 4) 到点就读一次数据，读完立刻重绘（不靠签名判定）
+            记一次(3, "挖空后");
+            if 上次读.elapsed() >= Duration::from_millis(读间隔毫秒) {
+                上次读 = std::time::Instant::now();
+                let 当前配色 = 取锁(&参数).配色;
+                let (上次号, 上次图) = {
+                    let 锁 = 取锁(&共享);
+                    (锁.静态号, 锁.整图.clone())
+                };
+                let 换色 =
+                    当前配色.道路 != 上次配色.道路 || 当前配色.墙体 != 上次配色.墙体;
+                let 号 = if 换色 { 0 } else { 上次号 };
+                记一次(4, "读数据前");
+                match 一把读取(进程号, 号, 上次图.clone(), 上次图, 当前配色) {
+                    Ok(新) => {
+                        let mut 锁 = 取锁(&共享);
+                        *锁 = 新;
+                    }
+                    Err(e) => {
+                        let mut 锁 = 取锁(&共享);
+                        锁.已连接 = false;
+                        锁.说明 = e;
+                    }
+                }
+                上次配色 = 当前配色;
+                记一次(5, "重绘前");
+                管理器.重绘();
+                记一次(6, "重绘后");
+            }
+        }));
+        if 结果.is_err() {
+            l1_tools::诊断一行("服务线程单帧 panic，已跳过本轮".to_string());
+        }
+        let _ = 轮次;
+        if 当前可见 != 上次日志可见 {
+            上次日志可见 = 当前可见;
+            上次日志 = std::time::Instant::now();
+            l1_tools::诊断一行(format!("可见切换为 {当前可见} 前台={:#x}", l1_tools::前台窗口()));
+        } else if 上次日志.elapsed().as_secs() >= 30 {
+            上次日志 = std::time::Instant::now();
+            l1_tools::诊断一行(format!("心跳 应显示={当前可见}"));
+        }
+        thread::sleep(Duration::from_millis(重绘间隔毫秒));
+    }
+    l1_tools::诊断一行("服务线程退出".to_string());
+}
+
 
 /// 命令行入口（开发自测用）：绑第一个客户端 + 它的窗口，直接跑
 pub fn 运行(窗口类名: &str) -> Result<(), String> {

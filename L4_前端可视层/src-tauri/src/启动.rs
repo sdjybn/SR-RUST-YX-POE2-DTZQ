@@ -16,6 +16,12 @@ fn 配置路径(app: &tauri::AppHandle) -> PathBuf {
 pub fn 构建应用() -> tauri::Builder<tauri::Wry> {
     tauri::Builder::default()
         .setup(|app| {
+            // 任何线程 panic 都落盘，避免"线程静默死掉"这种不可诊断状态
+            let 默认钩子 = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |信息| {
+                l1_tools::诊断一行(format!("PANIC: {信息}"));
+                默认钩子(信息);
+            }));
             let 配置路径 = 配置路径(app.handle());
             app.manage(应用状态::新建(配置路径));
 
