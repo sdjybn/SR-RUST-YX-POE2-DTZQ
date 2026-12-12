@@ -89,10 +89,16 @@ pub fn 建整图(
     格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32, 墙色: u32
 ) -> 整图掩码 {
     const 反余弦: f64 = 0.707_106_78;
+    let 宽格 = 格宽.max(1);
+    let 高格 = 格高.max(1);
+    // 1) 可走掩码物化一次：后面按像素查表，避免每像素回调 + 边界判断
+    let mut 掩 = vec![0u8; (宽格 * 高格) as usize];
     let (mut 最小x, mut 最大x, mut 最小y, mut 最大y) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
-    for y in 0..格高 {
-        for x in 0..格宽 {
+    for y in 0..高格 {
+        let 行基 = (y * 宽格) as usize;
+        for x in 0..宽格 {
             if 可走(x, y) {
+                掩[行基 + x as usize] = 1;
                 最小x = 最小x.min(x);
                 最大x = 最大x.max(x);
                 最小y = 最小y.min(y);
@@ -108,49 +114,86 @@ pub fn 建整图(
             高: 1,
         };
     }
-    let 临时 = 整图变换 { 余弦: 反余弦, 左偏: 0.0, 上偏: 0.0, 翻y: 最大y };
-    let (mut 最小u, mut 最大u, mut 最小v, mut 最大v) =
-        (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
-    for y in 最小y..=最大y {
-        for x in 最小x..=最大x {
-            let (u, v) = 临时.像素(x, y);
-            最小u = 最小u.min(u);
-            最大u = 最大u.max(u);
-            最小v = 最小v.min(v);
-            最大v = 最大v.max(v);
-        }
-    }
-    // 左偏/上偏 存「未缩放」的单位，像素() 里再乘倍率
-    let 倍 = crate::等距投影::每格像素 as f64;
-    let 投影 = 整图变换 {
-        余弦: 反余弦,
-        左偏: 最小u as f64 / 倍,
-        上偏: 最小v as f64 / 倍,
-        翻y: 最大y,
+    // 2) 包围盒解析求：u/v 对 (x,y) 是线性的，取可走包围盒四个角即可
+    let 倍0 = crate::等距投影::每格像素 as f64;
+    let 翻y = 最大y;
+    let uv = |x: i64, y: i64| {
+        let yf = (翻y - y) as f64;
+        ((x as f64 + yf) * 反余弦 * 倍0, (yf - x as f64) * 反余弦 * 倍0)
     };
+    let 角 = [
+        uv(最小x, 最小y),
+        uv(最大x, 最小y),
+        uv(最小x, 最大y),
+        uv(最大x, 最大y),
+    ];
+    let mut 最小u = i32::MAX;
+    let mut 最大u = i32::MIN;
+    let mut 最小v = i32::MAX;
+    let mut 最大v = i32::MIN;
+    for (u, v) in 角 {
+        let (ui, vi) = (u.round() as i32, v.round() as i32);
+        最小u = 最小u.min(ui);
+        最大u = 最大u.max(ui);
+        最小v = 最小v.min(vi);
+        最大v = 最大v.max(vi);
+    }
+    let 倍 = crate::等距投影::每格像素 as f64;
+    let 左偏 = 最小u as f64;
+    let 上偏 = 最小v as f64;
     let 宽 = (最大u - 最小u + 3 * crate::等距投影::每格像素).max(1);
     let 高 = (最大v - 最小v + 3 * crate::等距投影::每格像素).max(1);
     let mut 像素 = vec![抠底品红; (宽 as usize) * (高 as usize)];
-    for py in 0..高 {
+
+    // 3) 反查栅格化：x、y 对 (px,py) 都是仿射的，逐行只做加法，不再每像素两次除法
+    //    x = k1*px - k1*py + c1 ; y = (翻y - c2) - k1*px - k1*py
+    let k1 = 1.0 / (2.0 * 反余弦 * 倍);
+    let c1 = (左偏 - 上偏) / (2.0 * 反余弦 * 倍);
+    let c2 = (左偏 + 上偏) / (2.0 * 反余弦 * 倍);
+    for py in 0..高 as i64 {
+        let 行基 = (py as usize) * (宽 as usize);
+        let mut x = c1 - k1 * py as f64;
+        let mut y = (翻y as f64 - c2) - k1 * py as f64;
         for px in 0..宽 {
-            let (xf, yf) = 投影.格坐标(px, py);
-            let x = xf.round() as i64;
-            let y = yf.round() as i64;
-            if x < 最小x || x > 最大x || y < 最小y || y > 最大y {
+            let xi = x.round() as i64;
+            let yi = y.round() as i64;
+            x += k1;
+            y -= k1;
+            if xi < 0 || xi >= 宽格 || yi < 0 || yi >= 高格 {
                 continue;
             }
-            let 色 = if !可走(x, y) {
-                墙色
-            } else if !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1) {
-                边缘色
-            } else {
-                内部色
-            };
-            像素[(py as usize) * (宽 as usize) + (px as usize)] = 色;
+            let 序 = (yi * 宽格 + xi) as usize;
+            if 掩[序] == 0 {
+                // 墙色通常是抠底色，等于什么都不画
+                if 墙色 != 抠底品红 {
+                    像素[行基 + px as usize] = 墙色;
+                }
+                continue;
+            }
+            let 边 = xi == 0
+                || yi == 0
+                || xi == 宽格 - 1
+                || yi == 高格 - 1
+                || 掩[序 - 1] == 0
+                || 掩[序 + 1] == 0
+                || 掩[序 - 宽格 as usize] == 0
+                || 掩[序 + 宽格 as usize] == 0;
+            像素[行基 + px as usize] = if 边 { 边缘色 } else { 内部色 };
         }
     }
-    整图掩码 { 投影, 像素, 宽, 高 }
+    整图掩码 {
+        投影: 整图变换 {
+            余弦: 反余弦,
+            左偏: 左偏 / 倍,
+            上偏: 上偏 / 倍,
+            翻y,
+        },
+        像素,
+        宽,
+        高,
+    }
 }
+
 
 #[cfg(test)]
 mod tests {

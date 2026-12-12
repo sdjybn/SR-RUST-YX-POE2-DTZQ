@@ -190,6 +190,9 @@ pub fn 是前台(窗口句柄: isize) -> bool {
 pub fn 前台窗口() -> isize {
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
 }
+/// 只标玩家附近这个半径（格）内的实体
+pub const 标记半径格: f64 = 140.0;
+
 /// 地图上要标的实体类别
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum 实体类 {
@@ -221,6 +224,32 @@ fn 是事件类(分类: &str, 元数据: &str) -> bool {
         .any(|针| 元数据.contains(针))
 }
 
+/// ObjectMagicProperties 里词缀向量的条数（+0x20 begin / +0x28 end）
+pub fn 读词缀条数(句柄: windows::Win32::Foundation::HANDLE, 实体: u64) -> Option<i64> {
+    let omp = poe_current::游戏世界::读组件(句柄, 实体, "ObjectMagicProperties");
+    if omp == 0 {
+        return None;
+    }
+    let 读 = |偏移: u64| poe_current::内存读::读值::<u64>(句柄, omp + 偏移).ok();
+    let 起 = 读(0x20)?;
+    let 止 = 读(0x28)?;
+    if 止 < 起 || 起 == 0 {
+        return Some(0);
+    }
+    let 条 = (止 - 起) / 8;
+    Some(条.min(99) as i64)
+}
+
+/// 稀有度：0 普通 / 1 稀有 / 2 传奇
+/// 判据 = 词缀条数（POE2 稀有怪 3~7 条、传奇/首领 ≥8 条）
+pub fn 读稀有度(句柄: windows::Win32::Foundation::HANDLE, 实体: u64) -> u8 {
+    match 读词缀条数(句柄, 实体) {
+        Some(条) if 条 >= 8 => 2,
+        Some(条) if 条 >= 3 => 1,
+        _ => 0,
+    }
+}
+
 fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
     if 分类 == "AreaTransition" || 元数据.contains("Door") {
         return Some(实体类::门);
@@ -238,13 +267,7 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
         return Some(实体类::NPC);
     }
     if 分类 == "Monster" {
-        return Some(if 元数据.contains("Boss") || 元数据.contains("Unique") {
-            实体类::Boss
-        } else if 元数据.contains("Rare") || 元数据.contains("Magic") || 元数据.contains("League") {
-            实体类::稀有
-        } else {
-            实体类::怪物
-        });
+        return Some(实体类::怪物);
     }
     if matches!(分类, "QuestObject" | "Checkpoint" | "Well" | "TerrainObject") {
         return Some(实体类::其他);
@@ -253,26 +276,49 @@ fn 归类(分类: &str, 元数据: &str) -> Option<实体类> {
 }
 
 /// 读当前区域里值得标在地图上的实体，坐标已换算成格
-pub fn 读地图标记(句柄: isize, 地形: &poe_current::游戏世界::地形) -> Vec<地图标记> {
+pub fn 读地图标记(
+    句柄: isize, 地形: &poe_current::游戏世界::地形, 玩家: Option<(f32, f32, f32)>
+) -> Vec<地图标记> {
     let 实体们 = match poe_current::游戏世界::读实体表(句柄, false) {
         Ok(v) => v,
         Err(_) => return Vec::new(),
     };
     let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
+    let 玩家格 = 玩家.map(|(x, y, _)| 地形.格位(x, y));
     let mut 出 = Vec::new();
+    // 实体表里同一只怪可能出现多条（同坐标同元数据），按「格 + 元数据」去重
+    let mut 已见: std::collections::HashSet<(i64, i64, String)> = std::collections::HashSet::new();
     for 实体 in 实体们 {
         let Some((wx, wy, _)) = 实体.世界 else { continue };
-        let Some(类) = 归类(实体.分类, &实体.元数据) else { continue };
-        // 怪物要看生命：死了的尸体会留在实体表里，不能和活的一个颜色
-        let 存活 = if matches!(类, 实体类::怪物 | 实体类::稀有 | 实体类::Boss) {
-            match poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址) {
-                Some(生命) => 生命.生命当前 > 0,
-                None => true,
+        let 格 = 地形.格位(wx, wy);
+        if !已见.insert((格.0, 格.1, 实体.元数据.clone())) {
+            continue;
+        }
+        // 只标玩家周围的，远处标了也看不见，还白白读组件
+        let 近 = 玩家格
+            .map(|(px, py)| {
+                let dx = (格.0 - px) as f64;
+                let dy = (格.1 - py) as f64;
+                dx * dx + dy * dy <= (标记半径格 * 标记半径格)
+            })
+            .unwrap_or(true);
+        if !近 {
+            continue;
+        }
+        let Some(mut 类) = 归类(实体.分类, &实体.元数据) else { continue };
+        // 怪物：用词缀条数判稀有度，再看生命判死活
+        let mut 存活 = true;
+        if matches!(类, 实体类::怪物) {
+            match 读稀有度(句柄值, 实体.地址) {
+                2 => 类 = 实体类::Boss,
+                1 => 类 = 实体类::稀有,
+                _ => {}
             }
-        } else {
-            true
-        };
-        出.push(地图标记 { 格: 地形.格位(wx, wy), 类, 存活 });
+            if let Some(生命) = poe_current::游戏世界::读实体生命资源(句柄值, 实体.地址) {
+                存活 = 生命.生命当前 > 0;
+            }
+        }
+        出.push(地图标记 { 格, 类, 存活 });
     }
     出
 }
@@ -307,4 +353,64 @@ pub fn 前台进程号() -> u32 {
 
 pub fn 本进程号() -> u32 {
     std::process::id()
+}
+/// 诊断用：玩家附近怪物的稀有度判据探针
+pub fn 怪物诊断(句柄: isize, 半径格: f64) -> Result<String, String> {
+    use poe_current::游戏世界;
+    let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
+    let 玩家 = 游戏世界::读玩家世界坐标(句柄)?;
+    let 地形 = 读地形(句柄)?;
+    let 玩家格 = 地形.格位(玩家.0, 玩家.1);
+    let 实体们 = 游戏世界::读实体表(句柄, false)?;
+    let mut 出 = String::new();
+    出.push_str(&format!(
+        "玩家格({},{}) 实体总数 {}\n",
+        玩家格.0,
+        玩家格.1,
+        实体们.len()
+    ));
+    let mut 怪物: Vec<_> = 实体们
+        .iter()
+        .filter(|e| e.分类 == "Monster")
+        .filter_map(|e| {
+            let (x, y, _z) = e.世界?;
+            let 格 = 地形.格位(x, y);
+            let dx = (格.0 - 玩家格.0) as f64;
+            let dy = (格.1 - 玩家格.1) as f64;
+            let 距 = (dx * dx + dy * dy).sqrt();
+            if 距 > 半径格 {
+                return None;
+            }
+            Some((距, e, 格))
+        })
+        .collect();
+    怪物.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    出.push_str(&format!("半径 {半径格:.0} 格内怪物 {} 只\n\n", 怪物.len()));
+    出.push_str(" 距离  格        生命        词缀 稀有度  OMP           元数据\n");
+    for (距, e, 格) in 怪物.iter().take(15) {
+        let 生命 = 游戏世界::读实体生命资源(句柄值, e.地址);
+        let omp = 游戏世界::读组件(句柄值, e.地址, "ObjectMagicProperties");
+        let 词缀 = 读词缀条数(句柄值, e.地址).unwrap_or(-1);
+        let 稀有 = match 读稀有度(句柄值, e.地址) {
+            2 => "传奇",
+            1 => "稀有",
+            _ => "普通",
+        };
+        出.push_str(&format!(
+            "{:5.1} ({:4},{:4})  {:>5}/{:<5}  {:4} {:4}  {:#012x} {}\n",
+            距,
+            格.0,
+            格.1,
+            生命.map(|l| l.生命当前).unwrap_or(0),
+            生命.map(|l| l.生命上限).unwrap_or(0),
+            词缀,
+            稀有,
+            omp,
+            e.元数据.rsplit('/').next().unwrap_or("")
+        ));
+    }
+    Ok(出)
+}
+pub fn 读玩家世界(句柄: isize) -> Result<(f32, f32, f32), String> {
+    poe_current::游戏世界::读玩家世界坐标(句柄)
 }

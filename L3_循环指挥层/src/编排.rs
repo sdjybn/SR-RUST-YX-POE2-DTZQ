@@ -183,8 +183,8 @@ pub fn 取锁<T>(锁: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 pub fn 一把读取(
-    进程号: u32, 上次静态号: u64, 上次图像: Option<Arc<l2_logic::整图掩码>>,
-    上次整图: Option<Arc<l2_logic::整图掩码>>, 配色值: 配色
+    进程号: u32, 上次静态号: u64, 上次图像: Option<Arc<l2_logic::整图掩码>>, 配色值: 配色,
+    上次标记: &[l1_tools::地图标记], 重读标记: bool
 ) -> Result<共享状态, String> {
     let 游戏 = l1_tools::连接进程(进程号)?;
     let 句柄 = 游戏.句柄();
@@ -196,8 +196,9 @@ pub fn 一把读取(
         ^ (地形.可走字节.len() as u64);
 
     // 一张图两种模式共用：上下翻转 + 逆时针 45°（技能口径），每格 4 像素
-    let (图像, 整图) = if 静态号 == 上次静态号 && 上次整图.is_some() {
-        (上次整图.clone(), 上次整图)
+    let (图像, 整图) = if 静态号 == 上次静态号 && 上次图像.is_some() {
+        let 缓存 = 上次图像.clone();
+        (缓存.clone(), 缓存)
     } else {
         let 图 = Arc::new(建整图(
             地形.格宽,
@@ -210,6 +211,7 @@ pub fn 一把读取(
         (Some(图.clone()), Some(图))
     };
 
+    let 玩家世界 = l1_tools::读玩家世界(句柄).ok();
     let 玩家格 = l1_tools::读玩家格(句柄, &地形).ok();
     // 玩家像素 = 45° 变换后的像素；两种模式共用同一张图，所以同一个点
     let 玩家像素 = match (&图像, 玩家格) {
@@ -229,47 +231,14 @@ pub fn 一把读取(
         玩家格,
         格宽: 地形.格宽,
         格高: 地形.格高,
-        标记: l1_tools::读地图标记(句柄, &地形),
+        标记: if 重读标记 {
+            l1_tools::读地图标记(句柄, &地形, 玩家世界)
+        } else {
+            上次标记.to_vec()
+        },
     })
 }
 
-fn 读取线程(
-    共享: Arc<Mutex<共享状态>>, 进程号: u32, 停止: Arc<AtomicBool>, 参数: Arc<Mutex<视图参数>>
-) {
-    l1_tools::诊断一行("读取线程启动".to_string());
-    let mut 上次配色 = 配色::默认();
-    let 启用挖空 = std::env::var("DTZQ_挖空").map(|v| v == "1").unwrap_or(false);
-    let mut 已记 = [false; 8];
-    let mut 记一次 = |序号: usize, 文本: &str| {
-        if !已记[序号] {
-            已记[序号] = true;
-            l1_tools::诊断一行(format!("步骤{序号} {文本}"));
-        }
-    };
-    while !停止.load(Ordering::Relaxed) {
-        // 锁顺序固定：先 参数 再 共享
-        let 当前配色 = 取锁(&参数).配色;
-        let (上次号, 上次图, 上次整图) = {
-            let 锁 = 取锁(&共享);
-            (锁.静态号, 锁.图像.clone(), 锁.整图.clone())
-        };
-        let 换色 = 当前配色.道路 != 上次配色.道路 || 当前配色.墙体 != 上次配色.墙体;
-        let 号 = if 换色 { 0 } else { 上次号 };
-        match 一把读取(进程号, 号, 上次图, 上次整图, 当前配色) {
-            Ok(新) => {
-                let mut 锁 = 取锁(&共享);
-                *锁 = 新;
-            }
-            Err(e) => {
-                let mut 锁 = 取锁(&共享);
-                锁.已连接 = false;
-                锁.说明 = e;
-            }
-        }
-        上次配色 = 当前配色;
-        thread::sleep(Duration::from_millis(读间隔毫秒));
-    }
-}
 
 fn 说明文字(状态: &共享状态, 参数: &视图参数) -> String {
     if !状态.已连接 {
@@ -548,6 +517,10 @@ fn 服务工作线程(
     let mut 上次配色 = 配色::默认();
     // 挖空交给覆盖窗自己的线程执行（DTZQ_挖空=0 可关闭）
     let 启用挖空 = std::env::var("DTZQ_挖空").map(|v| v != "0").unwrap_or(true);
+    // 实体标记很贵（一次约 27ms），节流：750ms 一次，或玩家挪动超过 6 格
+    let mut 上次标记: Vec<l1_tools::地图标记> = Vec::new();
+    let mut 上次标记读 = std::time::Instant::now() - Duration::from_secs(9);
+    let mut 上次标记格: Option<(i64, i64)> = None;
     let mut 已记 = [false; 8];
     let mut 记一次 = |序号: usize, 文本: &str| {
         if !已记[序号] {
@@ -602,12 +575,27 @@ fn 服务工作线程(
                     let 锁 = 取锁(&共享);
                     (锁.静态号, 锁.整图.clone())
                 };
+                let 当前格 = {
+                    let 锁 = 取锁(&共享);
+                    锁.玩家格
+                };
                 let 换色 =
                     当前配色.道路 != 上次配色.道路 || 当前配色.墙体 != 上次配色.墙体;
                 let 号 = if 换色 { 0 } else { 上次号 };
+                let 走远了 = match (当前格, 上次标记格) {
+                    (Some(a), Some(b)) => (a.0 - b.0).abs() + (a.1 - b.1).abs() > 6,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+                let 重读标记 = 走远了 || 上次标记读.elapsed() >= Duration::from_millis(750);
                 记一次(4, "读数据前");
-                match 一把读取(进程号, 号, 上次图.clone(), 上次图, 当前配色) {
+                match 一把读取(进程号, 号, 上次图.clone(), 当前配色, &上次标记, 重读标记) {
                     Ok(新) => {
+                        if 重读标记 {
+                            上次标记 = 新.标记.clone();
+                            上次标记读 = std::time::Instant::now();
+                            上次标记格 = 新.玩家格;
+                        }
                         let mut 锁 = 取锁(&共享);
                         *锁 = 新;
                     }
