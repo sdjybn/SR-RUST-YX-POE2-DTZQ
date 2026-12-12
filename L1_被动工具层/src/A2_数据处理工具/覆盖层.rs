@@ -13,8 +13,8 @@ use dicengku::覆盖层::覆盖窗口::{
 };
 use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Graphics::Gdi::{
-    CreatePen, CreateSolidBrush, DeleteObject, Ellipse, FillRect, GetStockObject, PolyPolyline,
-    SelectObject, HDC, NULL_BRUSH, NULL_PEN, PS_SOLID,
+    CreatePen, CreateSolidBrush, DeleteObject, Ellipse, FillRect, GetStockObject, PolyPolygon,
+    PolyPolyline, SelectObject, HDC, NULL_BRUSH, NULL_PEN, PS_SOLID,
 };
 
 pub struct 覆盖配置 {
@@ -122,6 +122,37 @@ pub fn 画线段组(设备上下文: isize, 段们: &[[i32; 4]], 粗细: i32, �
         let _ = PolyPolyline(设备上下文, 点们.as_ptr(), &计数);
         SelectObject(设备上下文, 旧笔);
         let _ = DeleteObject(画笔.into());
+    }
+}
+
+/// 一次 GDI 调用填充成百上千个四边形（「道路」= 可走区填充）。
+///
+/// 每个四边形是 `[x0,y0, x1,y1, x2,y2, x3,y3]`（顺时针/逆时针均可）。
+pub fn 填充四边形组(设备上下文: isize, 块们: &[[i32; 8]], 颜色: u32) {
+    if 块们.is_empty() {
+        return;
+    }
+    let 设备上下文 = HDC(设备上下文 as *mut _);
+    unsafe {
+        let 画刷 = CreateSolidBrush(COLORREF(颜色));
+        if 画刷.is_invalid() {
+            return;
+        }
+        let 旧刷 = SelectObject(设备上下文, 画刷.into());
+        let mut 点们: Vec<windows::Win32::Foundation::POINT> = Vec::with_capacity(块们.len() * 4);
+        let mut 计数: Vec<i32> = Vec::with_capacity(块们.len());
+        for 块 in 块们 {
+            for i in 0..4 {
+                点们.push(windows::Win32::Foundation::POINT {
+                    x: 块[i * 2],
+                    y: 块[i * 2 + 1],
+                });
+            }
+            计数.push(4);
+        }
+        let _ = PolyPolygon(设备上下文, 点们.as_ptr(), &计数);
+        SelectObject(设备上下文, 旧刷);
+        let _ = DeleteObject(画刷.into());
     }
 }
 
