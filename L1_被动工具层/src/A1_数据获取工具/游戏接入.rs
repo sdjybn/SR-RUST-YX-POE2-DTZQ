@@ -190,3 +190,63 @@ pub fn 是前台(窗口句柄: isize) -> bool {
 pub fn 前台窗口() -> isize {
     unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow().0 as isize }
 }
+/// 地图上要标的实体类别（数值给界面/绘制层用）
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum 实体类 {
+    Boss = 0,
+    稀有 = 1,
+    怪物 = 2,
+    事件 = 3,
+    门 = 4,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct 地图标记 {
+    pub 格: (i64, i64),
+    pub 类: 实体类,
+}
+
+/// 事件类类别（POE2 的机制点）
+fn 是事件类(分类: &str, 元数据: &str) -> bool {
+    matches!(
+        分类,
+        "Expedition" | "Ritual" | "Breach" | "Shrine" | "Monolith" | "Strongbox" | "AbyssChest"
+    ) || ["Ritual", "Breach", "Expedition", "Strongbox", "Shrine", "Trial", "Ultimatum"]
+        .iter()
+        .any(|针| 元数据.contains(针))
+}
+
+/// 读当前区域里值得标在地图上的实体，坐标已换算成格。
+/// 稀有度目前只能靠元数据关键词判（数据面还没有 ObjectMagicProperties 的读取实现）。
+pub fn 读地图标记(句柄: isize, 地形: &poe_current::游戏世界::地形) -> Vec<地图标记> {
+    let 实体们 = match poe_current::游戏世界::读实体表(句柄, false) {
+        Ok(v) => v,
+        Err(_) => return Vec::new(),
+    };
+    let mut 出 = Vec::new();
+    for 实体 in 实体们 {
+        if let Some((wx, wy, _)) = 实体.世界 {
+            let 格 = 地形.格位(wx, wy);
+            let 类 = if 实体.分类 == "AreaTransition" || 实体.元数据.contains("Door") {
+                实体类::门
+            } else if 是事件类(实体.分类, &实体.元数据) {
+                实体类::事件
+            } else if 实体.分类 == "Monster" {
+                if 实体.元数据.contains("Boss") || 实体.元数据.contains("Unique") {
+                    实体类::Boss
+                } else if 实体.元数据.contains("Rare")
+                    || 实体.元数据.contains("Magic")
+                    || 实体.元数据.contains("League")
+                {
+                    实体类::稀有
+                } else {
+                    实体类::怪物
+                }
+            } else {
+                continue;
+            };
+            出.push(地图标记 { 格, 类 });
+        }
+    }
+    出
+}
