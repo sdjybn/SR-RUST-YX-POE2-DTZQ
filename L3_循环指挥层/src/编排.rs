@@ -148,9 +148,9 @@ pub const 游戏每格像素: f64 = 24.0;
 /// 100% 对应的每格屏幕像素（与游戏同尺度；保留旧名以免外部引用断掉）
 pub const 基准每格像素: f64 = 游戏每格像素;
 /// 默认缩放百分比（100% = 与游戏同尺度）
-pub const 默认百分比: f64 = 100.0;
-pub const 最小百分比: f64 = 10.0;
-pub const 最大百分比: f64 = 200.0;
+pub const 默认百分比: f64 = 20.0;
+pub const 最小百分比: f64 = 5.0;
+pub const 最大百分比: f64 = 100.0;
 
 /// 每类内容单独开关，界面上竖排勾选，改动立刻生效
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,19 +487,23 @@ fn 算视图(
     }
 }
 
-/// 矢量绘制：一次批量画线，不再贴位图、不再双缓冲、不再清屏
-/// （逐像素模式下共享库已经把整帧画进它自己的离屏 DIB 并清零，这里直接往那个 DC 上画）。
 /// 把一帧 DIB 里「GDI 画出来的颜色」换成带 alpha 的预乘 AARRGGBB。
 ///
-/// 关键事实（2026-12-13 用 examples/绘图自检 实测）：
-/// GDI 往 32 位 DIB 写的是 COLORREF 字节序 0x00BBGGRR，而 UpdateLayeredWindow 要的是
-/// 预乘 AARRGGBB。这里就在两者之间转换——**不要**再加「换序」，那会把彩色全判成未知色。
-fn 上色(
+/// 字节序（2026-12-13 用 examples/渲染自检 实测，别再猜）：
+///   - 调色板 配色 是 Windows COLORREF：0x00BBGGRR
+///   - GDI 把 COLORREF 画进 32 位 DIB 后，像素是 0x00RRGGBB（R/B 换过）
+///   - UpdateLayeredWindow 要的是预乘 AARRGGBB
+///
+/// 所以：查表前把 DIB 值换序成 COLORREF，写入时按 DIB 的 R/G/B 正确预乘。
+///
+/// `填充` 给了就顺手把可走区按屏幕像素栅格化成一片（而不是用多边形拼，那样斜边会留缝）。
+pub fn 上色(
     缓冲: &mut [u32],
     宽: i32,
     高: i32,
     框: Option<(i32, i32, i32, i32)>,
     表: &[(u32, u8); 9],
+    填充: Option<(&l2_logic::可走掩码, &l2_logic::视图)>,
 ) {
     let (x0, y0, x1, y1) = match 框 {
         Some((a0, b0, a1, b1)) => (a0.max(0), b0.max(0), a1.min(宽).max(0), b1.min(高).max(0)),
@@ -515,27 +519,41 @@ fn 上色(
             let Some(槽) = 缓冲.get_mut(基 + x as usize) else {
                 continue;
             };
-            let c = *槽 & 0x00FF_FFFF;
+            let c = *槽 & 0x00FF_FFFF; // 0xRRGGBB
             if c == 0 {
-                *槽 = 0;
+                // 没画过线的像素：需要填充时反算格坐标，可走就写成道路色（预乘）
+                if let Some((掩码, 视图)) = 填充 {
+                    let (格x, 格y) = 视图.反解(x as f64 + 0.5, y as f64 + 0.5);
+                    if 掩码.可走(格x.floor() as i64, 格y.floor() as i64) {
+                        if let Some((色值, alpha)) = 表.first() {
+                            let alpha = *alpha as u32;
+                            if alpha > 0 && *色值 != 0 {
+                                let r = (色值 & 0xFF) * alpha / 255;
+                                let g = ((色值 >> 8) & 0xFF) * alpha / 255;
+                                let b = ((色值 >> 16) & 0xFF) * alpha / 255;
+                                *槽 = (alpha << 24) | (r << 16) | (g << 8) | b;
+                            }
+                        }
+                    }
+                }
                 continue;
             }
+            let 查 = ((c & 0xFF) << 16) | (c & 0x0000_FF00) | ((c >> 16) & 0xFF);
             let mut alpha = 0u32;
             for (色值, 层alpha) in 表.iter() {
-                if *色值 != 0 && *色值 == c {
+                if *色值 != 0 && *色值 == 查 {
                     alpha = *层alpha as u32;
                     break;
                 }
             }
             if alpha == 0 {
-                未知登记(c);
+                未知登记(查);
                 *槽 = 0;
                 continue;
             }
-            // COLORREF: 0x00BBGGRR → 预乘 AARRGGBB
-            let r = (c & 0xFF) * alpha / 255;
+            let r = ((c >> 16) & 0xFF) * alpha / 255;
             let g = ((c >> 8) & 0xFF) * alpha / 255;
-            let b = ((c >> 16) & 0xFF) * alpha / 255;
+            let b = (c & 0xFF) * alpha / 255;
             *槽 = (alpha << 24) | (r << 16) | (g << 8) | b;
         }
     }
@@ -560,12 +578,15 @@ fn 绘制(
     状态: &共享状态,
     参数: &视图参数,
     绘制框: &Mutex<Option<(i32, i32, i32, i32)>>,
+    绘制视图: &Mutex<Option<l2_logic::视图>>,
 ) {
     *取锁(绘制框) = None;
+    *取锁(绘制视图) = None;
     let Some(掩码) = 状态.可走.as_ref() else {
         return;
     };
     let 视图 = 算视图(窗宽, 窗高, 状态, 参数);
+    *取锁(绘制视图) = Some(视图);
     let 段: std::rc::Rc<Vec<[i32; 4]>> = match 参数.模式 {
         视图模式::跟随玩家 => std::rc::Rc::new(l2_logic::收集轮廓段(
             掩码,
@@ -591,15 +612,13 @@ fn 绘制(
     };
     // 记录本帧覆盖范围（含标记，标记在下面并入）
     记录段框(绘制框, &段);
-    // 「道路」= 可走区**填充**（不是加粗轮廓）。整图模式格子太小，只画轮廓，避免几万个多边形。
-    if 参数.图层.道路 && 参数.模式 == 视图模式::跟随玩家 {
-        let 块 = l2_logic::收集填充块(掩码, &视图, 视图.可见格(窗宽, 窗高));
-        for 一 in &块 {
-            for i in 0..4 {
-                记录点框(绘制框, 一[i * 2], 一[i * 2 + 1], 1);
-            }
+    // 「道路」不走 GDI 多边形：可走区由上色那一步按屏幕像素栅格化，保证是一整片、无缝。
+    // 这里只负责把「需要填充」的范围告诉上色（跟随模式=整窗；整图模式=整图范围）。
+    if 参数.图层.道路 {
+        match 参数.模式 {
+            视图模式::跟随玩家 => 记录点框(绘制框, 窗宽 / 2, 窗高 / 2, 窗宽.max(窗高)),
+            视图模式::整图 => 记录点框(绘制框, 窗宽 / 2, 窗高 / 2, 窗宽.max(窗高)),
         }
-        l1_tools::填充四边形组(窗口设备上下文, &块, 参数.配色.道路);
     }
     if 参数.图层.墙体 {
         l1_tools::画线段组(窗口设备上下文, &段, 1, 参数.配色.墙体);
@@ -681,6 +700,8 @@ impl 覆盖服务 {
         let 绘制参数 = 参数.clone();
         let 绘制框: 绘制框 = Arc::new(Mutex::new(None));
         let 绘制框回调 = 绘制框.clone();
+        let 绘制视图: Arc<Mutex<Option<l2_logic::视图>>> = Arc::new(Mutex::new(None));
+        let 绘制视图回调 = 绘制视图.clone();
         let 回调: l1_tools::绘制回调 = Arc::new(move |上下文| {
             let 参 = *取锁(&绘制参数);
             let 状态 = 取锁(&绘制共享);
@@ -691,6 +712,7 @@ impl 覆盖服务 {
                 &状态,
                 &参,
                 &绘制框回调,
+                &绘制视图回调,
             );
         });
 
@@ -700,12 +722,14 @@ impl 覆盖服务 {
         // 逐像素通道：按颜色给每层各自的 alpha。整帧只做一次，回调里不再逐像素加锁。
         let 映射源 = 参数.clone();
         let 映射框 = 绘制框.clone();
+        let 映射视图 = 绘制视图.clone();
+        let 映射共享 = 共享.clone();
         let 映射: l1_tools::逐像素映射 = Arc::new(move |缓冲: &mut [u32], 宽: i32, 高: i32| {
             let 参 = *取锁(&映射源);
             let 色 = 参.配色;
             let 层 = 参.图层;
             let a = 参.透明度表;
-            // 表里存 COLORREF（与 GDI 写进 DIB 的字节序一致），由 上色 负责转成预乘 AARRGGBB
+            // 表里存 COLORREF（0x00BBGGRR），由 上色 负责换序比对 + 转预乘 AARRGGBB
             let 表: [(u32, u8); 9] = [
                 (色.道路, if 层.道路 { a.道路 } else { 0 }),
                 (色.墙体, if 层.墙体 { a.墙体 } else { 0 }),
@@ -717,7 +741,15 @@ impl 覆盖服务 {
                 (色.宝箱, if 层.宝箱 { a.宝箱 } else { 0 }),
                 (色.其他实体, if 层.其他实体 { a.其他实体 } else { 0 }),
             ];
-            上色(缓冲, 宽, 高, *取锁(&映射框), &表);
+            // 道路填充：只在跟随模式做（整图模式格子太小，填充无意义）
+            let 填充开关 = 层.道路 && 参.模式 == 视图模式::跟随玩家 && a.道路 > 0;
+            let 视图 = *取锁(&映射视图);
+            let 掩码 = 取锁(&映射共享).可走.clone();
+            let 填充 = match (&掩码, &视图) {
+                (Some(m), Some(v)) if 填充开关 => Some((m.as_ref(), v)),
+                _ => None,
+            };
+            上色(缓冲, 宽, 高, *取锁(&映射框), &表, 填充);
         });
         // 只走逐像素通道：共享库在该模式下会提供一块离屏 DIB（并每帧清零），
         // 矢量绘制直接往上画，因此本仓不再需要双缓冲与清屏；
@@ -1084,8 +1116,16 @@ mod tests {
     fn 彩色按_COLORREF_字节序还原成预乘_ARGB() {
         // GDI 把 #66ff99(COLORREF 0x0099FF66) 写进 DIB 后就是这个值。
         // 期望输出：A=200, R=0x66*200/255=80, G=0xFF*200/255=200, B=0x99*200/255=120
-        let mut 缓冲 = vec![0x0099_FF66u32];
-        上色(&mut 缓冲, 1, 1, Some((0, 0, 1, 1)), &表(0x0099_FF66, 200));
+        // DIB 里的绿是 0x0066FF99（R=66 G=FF B=99），调色板里同一个颜色是 COLORREF 0x0099FF66
+        let mut 缓冲 = vec![0x0066_FF99u32];
+        上色(
+            &mut 缓冲,
+            1,
+            1,
+            Some((0, 0, 1, 1)),
+            &表(0x0099_FF66, 200),
+            None,
+        );
         let 期望 = (200u32 << 24) | (80 << 16) | (200 << 8) | 120;
         assert_eq!(缓冲[0], 期望, "实际 {:#010X}", 缓冲[0]);
     }
@@ -1093,24 +1133,45 @@ mod tests {
     #[test]
     fn 灰阶颜色不受字节序影响() {
         let mut 缓冲 = vec![0x00B0_B0B0u32];
-        上色(&mut 缓冲, 1, 1, Some((0, 0, 1, 1)), &表(0x00B0_B0B0, 90));
+        上色(
+            &mut 缓冲,
+            1,
+            1,
+            Some((0, 0, 1, 1)),
+            &表(0x00B0_B0B0, 90),
+            None,
+        );
         let 值 = 0xB0 * 90 / 255;
         assert_eq!(缓冲[0], (90u32 << 24) | (值 << 16) | (值 << 8) | 值);
     }
 
     #[test]
     fn 表里没有的颜色变透明() {
-        let mut 缓冲 = vec![0x0012_3456u32];
-        上色(&mut 缓冲, 1, 1, Some((0, 0, 1, 1)), &表(0x0099_FF66, 200));
+        let mut 缓冲 = vec![0x0033_2211u32];
+        上色(
+            &mut 缓冲,
+            1,
+            1,
+            Some((0, 0, 1, 1)),
+            &表(0x0099_FF66, 200),
+            None,
+        );
         assert_eq!(缓冲[0], 0);
     }
 
     #[test]
     fn 框外的像素不动() {
-        let mut 缓冲 = vec![0x0099_FF66u32; 4];
-        上色(&mut 缓冲, 2, 2, Some((0, 0, 1, 1)), &表(0x0099_FF66, 200));
-        assert_ne!(缓冲[0], 0x0099_FF66, "框内应已处理");
-        assert_eq!(缓冲[3], 0x0099_FF66, "框外应保持原样");
+        let mut 缓冲 = vec![0x0066_FF99u32; 4];
+        上色(
+            &mut 缓冲,
+            2,
+            2,
+            Some((0, 0, 1, 1)),
+            &表(0x0099_FF66, 200),
+            None,
+        );
+        assert_ne!(缓冲[0], 0x0066_FF99, "框内应已处理");
+        assert_eq!(缓冲[3], 0x0066_FF99, "框外应保持原样");
     }
 
     #[test]

@@ -28,7 +28,7 @@ export function 应用壳() {
   const [颜色, set颜色] = useState<颜色组>(默认颜色);
   const [图层, set图层] = useState<图层组>(默认图层);
   const [透明度, set透明度] = useState<透明度组>(默认透明度);
-  const [百分比, set百分比] = useState(10);
+  const [百分比, set百分比] = useState(20);
   const [范围, set范围] = useState<[number, number]>([5, 100]);
 
   const 拉一次 = useCallback(async () => {
@@ -220,7 +220,7 @@ export function 应用壳() {
             onChange={(事件) => void 调百分比(Number(事件.target.value))}
           />
           <div className="刻度行">
-            {[5, 10, 20, 40, 60, 80, 100].map((v) => (
+            {[10, 20, 40, 60, 80, 100].map((v) => (
               <span
                 key={v}
                 className={Math.round(百分比) === v ? "is-current" : ""}
