@@ -296,3 +296,15 @@ pub fn 相对客户区矩形(目标窗口: isize, 基准窗口: isize) -> Option
         ))
     }
 }
+pub fn 前台进程号() -> u32 {
+    unsafe {
+        let 前台 = windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow();
+        let mut pid = 0u32;
+        let _ = windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(前台, Some(&mut pid));
+        pid
+    }
+}
+
+pub fn 本进程号() -> u32 {
+    std::process::id()
+}
