@@ -407,6 +407,22 @@ pub fn 读地图标记(
     };
     let 句柄值 = windows::Win32::Foundation::HANDLE(句柄 as *mut _);
     let 玩家格 = 玩家.map(|(x, y, _)| 地形.格位(x, y));
+
+    // 预扫「Boss 候选」的血量上限，用来区分传奇本体和它的技能代理/护卫。
+    // 实测（稀有度差分探针）：本体 242,933 血，同名护卫/技能代理只有 2,792，占位物件 0。
+    // 只对路径里带 Boss/Unique 的实体读血量，数量很少，成本可忽略。
+    let mut 候选上限: Vec<u64> = Vec::new();
+    for e in &实体们 {
+        if 元数据稀有度(&e.元数据) == 2 {
+            if let Some(l) = poe_current::游戏世界::读实体生命资源(句柄值, e.地址) {
+                候选上限.push(l.生命上限 as u64);
+            }
+        }
+    }
+    let 最大上限 = 候选上限.iter().copied().max().unwrap_or(0);
+    // 本体门槛：达到最大值的 1/10（护卫类通常只有本体的百分之几）
+    let 本体门槛 = 最大上限 / 10;
+
     let mut 出 = Vec::new();
     // 实体表里同一只怪可能出现多条（同坐标同元数据），按「格 + 元数据」去重
     let mut 已见: std::collections::HashSet<(i64, i64, String)> = std::collections::HashSet::new();
@@ -441,9 +457,14 @@ pub fn 读地图标记(
             } else {
                 读稀有度(句柄值, 实体.地址)
             };
-            // 路径里有 Boss 但压根没有生命上限的（如 GuardBossDescry）是占位物件，不当传奇
-            if 稀有 == 2 && 上限 == 0 {
-                稀有 = 0;
+            // 传奇必须同时满足：路径带 Boss/Unique、有生命、血量达到本区域候选最大值的 1/10 以上。
+            // 否则就是它的护卫/技能代理（如 ...GuardBossDefence_）或占位物件（GuardBossDescry），
+            // 这些实际是普通怪，退回词缀兜底判断。
+            if 稀有 == 2 {
+                let 达标 = 上限 > 0 && (上限 as u64) >= 本体门槛;
+                if !达标 {
+                    稀有 = 读稀有度(句柄值, 实体.地址).min(1);
+                }
             }
             match 稀有 {
                 2 => 类 = 实体类::Boss,

@@ -51,9 +51,31 @@ fn main() {
     for (距, e) in 怪物.iter().take(25) {
         let 词缀 = l1_tools::读词缀条数(句柄值, e.地址).unwrap_or(-1);
         let 生命 = l1_tools::读实体生命(句柄值, e.地址).unwrap_or((0, 0));
-        let 转储 = l1_tools::魔法属性转储(句柄值, e.地址, 0x60);
-        println!("--- 距{:>4.0} 格  {}", 距, e.元数据尾);
+        let 转储 = l1_tools::魔法属性转储(句柄值, e.地址, 0x100);
+        println!(
+            "--- 距{:>4.0} 格  图标={}  分类={}  {}",
+            距, e.有图标, e.分类, e.元数据尾
+        );
         println!("    词缀={词缀} 生命={}/{}", 生命.0, 生命.1);
+        if 转储.len() >= 0xB8 {
+            let 值 = |偏: usize| {
+                u32::from_le_bytes([转储[偏], 转储[偏 + 1], 转储[偏 + 2], 转储[偏 + 3]])
+            };
+            let 字节 = |偏: usize| 转储[偏];
+            println!(
+                "    ★ +A8={} +AC={} +B0={} +B4={} +B8={} | 字节 A8={} AC={} B0={} B4={} B8={}",
+                值(0xA8),
+                值(0xAC),
+                值(0xB0),
+                值(0xB4),
+                值(0xB8),
+                字节(0xA8),
+                字节(0xAC),
+                字节(0xB0),
+                字节(0xB4),
+                字节(0xB8)
+            );
+        }
         if 转储.is_empty() {
             println!("    (无 ObjectMagicProperties)");
         } else {
@@ -72,5 +94,25 @@ fn main() {
                 );
             }
         }
+    }
+    // 验证最终分类：把 读地图标记 的结果按类别打出来
+    let 世界 = l1_tools::读玩家世界(句柄).ok();
+    let 标记 = l1_tools::读地图标记(句柄, &地形, 世界);
+    let mut 统计: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for m in &标记 {
+        *统计.entry(format!("{:?}", m.类)).or_insert(0) += 1;
+    }
+    println!("\n=== 读地图标记 分类统计（共 {} 个）===", 标记.len());
+    let mut 项: Vec<_> = 统计.into_iter().collect();
+    项.sort_by_key(|x| std::cmp::Reverse(x.1));
+    for (类, 数) in 项 {
+        println!("  {类:<12} {数}");
+    }
+    println!("\n传奇(Boss)标记：");
+    for m in 标记
+        .iter()
+        .filter(|m| matches!(m.类, l1_tools::实体类::Boss))
+    {
+        println!("  格({}, {})  {}", m.格.0, m.格.1, m.名字);
     }
 }
