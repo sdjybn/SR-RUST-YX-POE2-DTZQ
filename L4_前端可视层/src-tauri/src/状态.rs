@@ -6,6 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 
 use serde::{Deserialize, Serialize};
 
+use l1_tools::设置存储;
 use l3_command::覆盖服务;
 
 /// 取锁：即使有线程 panic 把 Mutex 毒化了，也要能继续工作。
@@ -38,21 +39,68 @@ pub struct 应用状态 {
     pub 目标: Mutex<Option<目标窗口>>,
     pub 服务: Mutex<Option<覆盖服务>>,
     pub 配置路径: PathBuf,
+    /// 设置持久化（缩放/配色/图层/透明度）。参考「火炬之光-众神所赐」：整值 JSON + 原子写
+    pub 设置: 设置存储,
 }
 
 impl 应用状态 {
-    pub fn 新建(配置路径: PathBuf) -> Self {
+    pub fn 新建(配置路径: PathBuf, 设置路径: PathBuf) -> Self {
         let 目标 = 读目标(&配置路径);
+        let 设置 = 设置存储::新建(设置路径, 默认设置数据());
+        let 配色 = 读设置::<l3_command::配色>(&设置, 键常量::配色, l3_command::配色::默认());
+        let 图层 = 读设置::<l3_command::图层开关>(
+            &设置,
+            键常量::图层,
+            l3_command::图层开关::默认(),
+        );
+        let 透明度表 = 读设置::<l3_command::图层透明度>(
+            &设置,
+            键常量::透明度表,
+            l3_command::图层透明度::默认(),
+        );
+        let 百分比 = 读设置数值(&设置, 键常量::缩放百分比)
+            .map(|值| 值.clamp(l3_command::最小百分比, l3_command::最大百分比))
+            .unwrap_or(l3_command::默认百分比);
         Self {
-            配色: Mutex::new(l3_command::配色::默认()),
-            图层: Mutex::new(l3_command::图层开关::默认()),
-            百分比: Mutex::new(l3_command::默认百分比),
-            透明度表: Mutex::new(l3_command::图层透明度::默认()),
+            配色: Mutex::new(配色),
+            图层: Mutex::new(图层),
+            百分比: Mutex::new(百分比),
+            透明度表: Mutex::new(透明度表),
             透明度: std::sync::atomic::AtomicU8::new(190),
             目标: Mutex::new(目标),
             服务: Mutex::new(None),
             配置路径,
+            设置,
         }
+    }
+
+    /// 落盘单个键：调用方只写自己刚改的那一份（值没变时 L1 会直接跳过不刷盘）
+    fn 落盘(&self, 键: &str, 值: serde_json::Value) {
+        if let Err(e) = self.设置.保存(键, 值) {
+            l1_tools::诊断一行(format!("保存设置失败({键}): {e}"));
+        }
+    }
+
+    pub fn 保存配色(&self) {
+        if let Ok(值) = serde_json::to_value(*取锁(&self.配色)) {
+            self.落盘(键常量::配色, 值);
+        }
+    }
+
+    pub fn 保存图层(&self) {
+        if let Ok(值) = serde_json::to_value(*取锁(&self.图层)) {
+            self.落盘(键常量::图层, 值);
+        }
+    }
+
+    pub fn 保存透明度表(&self) {
+        if let Ok(值) = serde_json::to_value(*取锁(&self.透明度表)) {
+            self.落盘(键常量::透明度表, 值);
+        }
+    }
+
+    pub fn 保存百分比(&self) {
+        self.落盘(键常量::缩放百分比, serde_json::json!(*取锁(&self.百分比)));
     }
 
     pub fn 当前目标(&self) -> Option<目标窗口> {
@@ -84,6 +132,37 @@ impl 应用状态 {
     pub fn 覆盖在跑(&self) -> bool {
         取锁(&self.服务).is_some()
     }
+}
+
+/// 设置键名（与 L1 里的常量同名同义，集中一处便于核对）
+mod 键常量 {
+    pub const 配色: &str = "配色";
+    pub const 图层: &str = "图层";
+    pub const 透明度表: &str = "透明度表";
+    pub const 缩放百分比: &str = "缩放百分比";
+}
+
+/// 首次运行时写出的完整默认数据（老文件缺键时按字段回落，不会整份丢弃）
+fn 默认设置数据() -> serde_json::Value {
+    serde_json::json!({
+        键常量::配色: l3_command::配色::默认(),
+        键常量::图层: l3_command::图层开关::默认(),
+        键常量::透明度表: l3_command::图层透明度::默认(),
+        键常量::缩放百分比: l3_command::默认百分比,
+    })
+}
+
+/// 读一个结构化设置项：缺键或格式坏了都回落到默认值（不让一条坏数据拖垮整份设置）
+fn 读设置<T: serde::de::DeserializeOwned>(存储: &设置存储, 键: &str, 默认: T) -> T {
+    let 值 = 存储.获取(键);
+    if 值.is_null() {
+        return 默认;
+    }
+    serde_json::from_value(值).unwrap_or(默认)
+}
+
+fn 读设置数值(存储: &设置存储, 键: &str) -> Option<f64> {
+    存储.获取(键).as_f64()
 }
 
 fn 读目标(路径: &PathBuf) -> Option<目标窗口> {

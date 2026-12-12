@@ -7,10 +7,18 @@ use tauri::Manager;
 use crate::状态::应用状态;
 
 fn 配置路径(app: &tauri::AppHandle) -> PathBuf {
+    目录(app).join("目标程序.json")
+}
+
+/// 设置文件与 目标程序.json 同目录（%APPDATA%\<标识>\）
+fn 设置路径(app: &tauri::AppHandle) -> PathBuf {
+    目录(app).join("覆盖设置.json")
+}
+
+fn 目录(app: &tauri::AppHandle) -> PathBuf {
     app.path()
         .app_config_dir()
-        .map(|目录| 目录.join("目标程序.json"))
-        .unwrap_or_else(|_| PathBuf::from("目标程序.json"))
+        .unwrap_or_else(|_| PathBuf::from("."))
 }
 
 pub fn 构建应用() -> tauri::Builder<tauri::Wry> {
@@ -23,7 +31,8 @@ pub fn 构建应用() -> tauri::Builder<tauri::Wry> {
                 默认钩子(信息);
             }));
             let 配置路径 = 配置路径(app.handle());
-            app.manage(应用状态::新建(配置路径));
+            let 设置路径 = 设置路径(app.handle());
+            app.manage(应用状态::新建(配置路径, 设置路径));
 
             let 窗口 = tauri::WebviewWindowBuilder::new(
                 app,
