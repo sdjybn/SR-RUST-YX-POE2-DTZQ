@@ -20,52 +20,41 @@ impl 掩码图 {
     }
 }
 
-/// 把「可走判定」画成等距位图，1 格 = 1 像素。
-/// 边缘格（四邻里有一个不可走）用 边缘色，其余用 内部色 —— 这样放大后看到的是轮廓，
-/// 不是一整坨实心色块。
+/// 把「可走判定」画成等距位图。
+/// **反查**：遍历输出像素，反算格坐标再采样。
+/// 正着算是「每个格算一个像素」，等距投影下相邻格只差 0.6~0.8 像素，
+/// 取整后会在实心区域里打出一堆规则空洞（用户看到的"白格子"就是这个）。
 pub fn 建掩码(
     格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32, 墙色: u32
 ) -> 掩码图 {
     let 投影 = 投影::新建(格宽, 格高);
-    let 总 = (投影.宽 as usize) * (投影.高 as usize);
-    let mut 像素 = vec![抠底品红; 总];
-    let 图宽 = 投影.宽;
-    for y in 0..格高 {
-        for x in 0..格宽 {
-            let 是边缘 = !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1);
-            let (px, py) = 投影.像素(x as f64, y as f64);
-            if px >= 0 && py >= 0 && px < 投影.宽 && py < 投影.高 {
-                像素[(py as usize) * (图宽 as usize) + (px as usize)] = if !可走(x, y) {
-                    墙色
-                } else if 是边缘 {
-                    边缘色
-                } else {
-                    内部色
-                };
+    let 宽 = 投影.宽;
+    let 高 = 投影.高;
+    let mut 像素 = vec![抠底品红; (宽 as usize) * (高 as usize)];
+    for py in 0..高 {
+        for px in 0..宽 {
+            let u = px as f64 + 投影.左偏;
+            let v = 投影.下偏 - py as f64;
+            let s = v / 投影.正弦;
+            let d = u / 投影.余弦;
+            let x = ((s + d) / 2.0).round() as i64;
+            let y = ((s - d) / 2.0).round() as i64;
+            if x < 0 || y < 0 || x >= 格宽 || y >= 格高 {
+                continue;
             }
+            let 色 = if !可走(x, y) {
+                墙色
+            } else if !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1) {
+                边缘色
+            } else {
+                内部色
+            };
+            像素[(py as usize) * (宽 as usize) + (px as usize)] = 色;
         }
     }
     掩码图 { 投影, 像素 }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn 可走格被染色其余保持抠底色() {
-        let 图 = 建掩码(8, 8, |x, y| x == 4 && y == 4, 0x0011_2233, 0x0044_5566, 0x0000_0000);
-        let 染色 = 图.像素.iter().filter(|p| **p == 0x0011_2233).count();
-        assert_eq!(染色, 1);
-        assert_eq!(图.像素.iter().filter(|p| **p == 抠底品红).count(), 图.像素.len() - 1);
-    }
-
-    #[test]
-    fn 全阻挡时不染色() {
-        let 图 = 建掩码(8, 8, |_, _| false, 0x0011_2233, 0x0044_5566, 0x0000_0000);
-        assert!(图.像素.iter().all(|p| *p == 抠底品红));
-    }
-}
 /// 整图展示用的变换：上下翻转 + 逆时针旋转 45°
 /// （口径见技能 内存与坐标 · 数据面参考 §十「显示朝向」：先上下翻转，再逆时针 45°）
 #[derive(Clone, Copy, Debug)]
@@ -92,7 +81,7 @@ pub struct 整图掩码 {
     pub 高: i32,
 }
 
-/// 把可走网格画成「整图」：上下翻转 → 逆时针 45°，并按可走格的包围盒裁边
+/// 把可走网格画成「整图」：上下翻转 → 逆时针 45°，按可走格包围盒裁边，同样用反查避免空洞
 pub fn 建整图(
     格宽: i64, 格高: i64, 可走: impl Fn(i64, i64) -> bool, 内部色: u32, 边缘色: u32, 墙色: u32
 ) -> 整图掩码 {
@@ -116,12 +105,12 @@ pub fn 建整图(
             高: 1,
         };
     }
-    let 投影0 = 整图变换 { 余弦: 反余弦, 左偏: 0.0, 上偏: 0.0, 翻y: 最大y };
+    let 临时 = 整图变换 { 余弦: 反余弦, 左偏: 0.0, 上偏: 0.0, 翻y: 最大y };
     let (mut 最小u, mut 最大u, mut 最小v, mut 最大v) =
         (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
     for y in 最小y..=最大y {
         for x in 最小x..=最大x {
-            let (u, v) = 投影0.像素(x, y);
+            let (u, v) = 临时.像素(x, y);
             最小u = 最小u.min(u);
             最大u = 最大u.max(u);
             最小v = 最小v.min(v);
@@ -137,27 +126,68 @@ pub fn 建整图(
     let 宽 = (最大u - 最小u + 3).max(1);
     let 高 = (最大v - 最小v + 3).max(1);
     let mut 像素 = vec![抠底品红; (宽 as usize) * (高 as usize)];
-    for y in 最小y..=最大y {
-        for x in 最小x..=最大x {
-            let 是边缘 = !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1);
-            let (px, py) = 投影.像素(x, y);
+    for py in 0..高 {
+        for px in 0..宽 {
+            let u = (px as f64 + 投影.左偏) / 反余弦;
+            let v = (py as f64 + 投影.上偏) / 反余弦;
+            let yf = (u + v) / 2.0;
+            let xf = (u - v) / 2.0;
+            let x = xf.round() as i64;
+            let y = 投影.翻y - yf.round() as i64;
+            if x < 最小x || x > 最大x || y < 最小y || y > 最大y {
+                continue;
+            }
             let 色 = if !可走(x, y) {
                 墙色
-            } else if 是边缘 {
+            } else if !可走(x - 1, y) || !可走(x + 1, y) || !可走(x, y - 1) || !可走(x, y + 1) {
                 边缘色
             } else {
                 内部色
             };
-            for dy in 0..2 {
-                for dx in 0..2 {
-                    let ix = px + dx;
-                    let iy = py + dy;
-                    if ix >= 0 && iy >= 0 && ix < 宽 && iy < 高 {
-                        像素[(iy as usize) * (宽 as usize) + (ix as usize)] = 色;
-                    }
-                }
-            }
+            像素[(py as usize) * (宽 as usize) + (px as usize)] = 色;
         }
     }
     整图掩码 { 投影, 像素, 宽, 高 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 实心区域内部没有空洞() {
+        // 32x32 全可走：位图中心那片菱形里不该出现抠底色（=洞）
+        let 图 = 建掩码(32, 32, |_, _| true, 0x0011_2233, 0x0044_5566, 0x0000_0000);
+        let (cx, cy) = (图.宽() / 2, 图.高() / 2);
+        let mut 洞 = 0;
+        for y in (cy - 5)..(cy + 5) {
+            for x in (cx - 5)..(cx + 5) {
+                if 图.像素[(y as usize) * (图.宽() as usize) + (x as usize)] == 抠底品红 {
+                    洞 += 1;
+                }
+            }
+        }
+        assert_eq!(洞, 0, "中心区域出现 {洞} 个空洞");
+    }
+
+    #[test]
+    fn 全阻挡时只有墙色和抠底色() {
+        let 图 = 建掩码(8, 8, |_, _| false, 0x0011_2233, 0x0044_5566, 0x0000_0000);
+        assert!(图.像素.iter().all(|p| *p == 0 || *p == 抠底品红));
+    }
+
+    #[test]
+    fn 整图中心也没有空洞() {
+        let 图 = 建整图(32, 32, |_, _| true, 0x0011_2233, 0x0044_5566, 0x0000_0000);
+        let (cx, cy) = (图.宽 / 2, 图.高 / 2);
+        let mut 洞 = 0;
+        for y in (cy - 5)..(cy + 5) {
+            for x in (cx - 5)..(cx + 5) {
+                if 图.像素[(y as usize) * (图.宽 as usize) + (x as usize)] == 抠底品红 {
+                    洞 += 1;
+                }
+            }
+        }
+        assert_eq!(洞, 0, "中心区域出现 {洞} 个空洞");
+    }
 }
